@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
@@ -7,33 +8,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() => runApp(const TodoApp());
 String fmtDate(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
-// ---------- APP (theme) ----------
+// ---------- APP ----------
 class TodoApp extends StatefulWidget {
   const TodoApp({super.key});
-  @override
-  State<TodoApp> createState() => _TodoAppState();
+  @override State<TodoApp> createState() => _TodoAppState();
 }
-
 class _TodoAppState extends State<TodoApp> {
   ThemeMode _mode = ThemeMode.system;
-  @override
-  void initState() { super.initState(); _load(); }
+  @override void initState() { super.initState(); _load(); }
   Future<void> _load() async {
     final sp = await SharedPreferences.getInstance();
     final s = sp.getString('theme') ?? 'system';
-    setState(() => _mode = s == 'dark' ? ThemeMode.dark
-        : s == 'light' ? ThemeMode.light : ThemeMode.system);
+    setState(() => _mode = s == 'dark' ? ThemeMode.dark : s == 'light' ? ThemeMode.light : ThemeMode.system);
   }
   Future<void> _toggle() async {
-    final next = _mode == ThemeMode.dark ? ThemeMode.light
-        : _mode == ThemeMode.light ? ThemeMode.system : ThemeMode.dark;
+    final next = _mode == ThemeMode.dark ? ThemeMode.light : _mode == ThemeMode.light ? ThemeMode.system : ThemeMode.dark;
     setState(() => _mode = next);
     final sp = await SharedPreferences.getInstance();
-    await sp.setString('theme',
-        next == ThemeMode.dark ? 'dark' : next == ThemeMode.light ? 'light' : 'system');
+    await sp.setString('theme', next == ThemeMode.dark ? 'dark' : next == ThemeMode.light ? 'light' : 'system');
   }
-  @override
-  Widget build(BuildContext c) => MaterialApp(
+  @override Widget build(BuildContext c) => MaterialApp(
     title: 'Recurring Todo', debugShowCheckedModeBanner: false,
     theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
     darkTheme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true, brightness: Brightness.dark),
@@ -42,12 +36,11 @@ class _TodoAppState extends State<TodoApp> {
   );
 }
 
-// ---------- MODEL ----------
+// ---------- MODELS ----------
 class Todo {
   final int? id; final String title; final String? description;
   final String date; final String? endDate; final String recurrence;
-  final List<int> weekdays; final int priority; final int sortOrder;
-  final String? dueTime;
+  final List<int> weekdays; final int priority; final int sortOrder; final String? dueTime;
   Todo({this.id, required this.title, this.description, required this.date,
     this.endDate, required this.recurrence, this.weekdays = const [],
     this.priority = 2, this.sortOrder = 0, this.dueTime});
@@ -55,27 +48,29 @@ class Todo {
     if (id != null) 'id': id, 'title': title, 'description': description,
     'date': date, 'end_date': endDate, 'recurrence': recurrence,
     'weekdays': weekdays.isEmpty ? null : weekdays.join(','),
-    'priority': priority, 'sort_order': sortOrder, 'due_time': dueTime,
-  };
+    'priority': priority, 'sort_order': sortOrder, 'due_time': dueTime};
   factory Todo.fromMap(Map<String, dynamic> m) {
     final wd = m['weekdays'] as String?;
-    return Todo(
-      id: m['id'] as int?, title: m['title'] as String,
+    return Todo(id: m['id'] as int?, title: m['title'] as String,
       description: m['description'] as String?, date: m['date'] as String,
       endDate: m['end_date'] as String?, recurrence: m['recurrence'] as String,
       weekdays: (wd == null || wd.isEmpty) ? const [] : wd.split(',').map(int.parse).toList(),
-      priority: (m['priority'] as int?) ?? 2,
-      sortOrder: (m['sort_order'] as int?) ?? 0,
-      dueTime: m['due_time'] as String?,
-    );
+      priority: (m['priority'] as int?) ?? 2, sortOrder: (m['sort_order'] as int?) ?? 0,
+      dueTime: m['due_time'] as String?);
   }
+}
+
+class Quote {
+  final int? id; final String text; final String? author;
+  Quote({this.id, required this.text, this.author});
+  Map<String, dynamic> toMap() => {if (id != null) 'id': id, 'text': text, 'author': author};
+  factory Quote.fromMap(Map<String, dynamic> m) => Quote(id: m['id'] as int?, text: m['text'] as String, author: m['author'] as String?);
 }
 
 class DayTask {
   final Todo todo; final bool done; final bool skipped;
   final String? ovTitle; final String? ovDesc; final String? ovTime;
-  DayTask(this.todo, {this.done = false, this.skipped = false,
-    this.ovTitle, this.ovDesc, this.ovTime});
+  DayTask(this.todo, {this.done = false, this.skipped = false, this.ovTitle, this.ovDesc, this.ovTime});
   String get displayTitle => ovTitle ?? todo.title;
   String? get displayDesc => ovDesc ?? todo.description;
   String? get displayTime => ovTime ?? todo.dueTime;
@@ -88,7 +83,7 @@ class DB {
   static Future<Database> get db async {
     if (_db != null) return _db!;
     final path = p.join(await getDatabasesPath(), 'todo.db');
-    _db = await openDatabase(path, version: 3,
+    _db = await openDatabase(path, version: 4,
       onCreate: (d, v) => _create(d),
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
@@ -103,6 +98,10 @@ class DB {
           await d.execute('ALTER TABLE todos ADD COLUMN due_time TEXT');
           await d.execute('CREATE TABLE IF NOT EXISTS overrides(todo_id INTEGER NOT NULL, date TEXT NOT NULL, title TEXT NOT NULL, description TEXT, due_time TEXT, PRIMARY KEY(todo_id, date))');
         }
+        if (oldV < 4) {
+          await d.execute('CREATE TABLE IF NOT EXISTS quotes(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, author TEXT)');
+          await d.execute('CREATE TABLE IF NOT EXISTS quote_history(quote_id INTEGER NOT NULL, shown_date TEXT NOT NULL, PRIMARY KEY(quote_id, shown_date))');
+        }
       });
     return _db!;
   }
@@ -114,7 +113,11 @@ class DB {
     await d.execute('CREATE TABLE completions(todo_id INTEGER NOT NULL, date TEXT NOT NULL, PRIMARY KEY(todo_id, date))');
     await d.execute('CREATE TABLE skips(todo_id INTEGER NOT NULL, date TEXT NOT NULL, PRIMARY KEY(todo_id, date))');
     await d.execute('CREATE TABLE overrides(todo_id INTEGER NOT NULL, date TEXT NOT NULL, title TEXT NOT NULL, description TEXT, due_time TEXT, PRIMARY KEY(todo_id, date))');
+    await d.execute('CREATE TABLE quotes(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, author TEXT)');
+    await d.execute('CREATE TABLE quote_history(quote_id INTEGER NOT NULL, shown_date TEXT NOT NULL, PRIMARY KEY(quote_id, shown_date))');
   }
+
+  // ---- Todo ops (same as v3) ----
   static Future<int> insert(Todo t) async {
     final d = await db;
     final r = await d.rawQuery('SELECT COALESCE(MAX(sort_order), 0) + 1000 AS nxt FROM todos');
@@ -122,16 +125,14 @@ class DB {
     return d.insert('todos', map);
   }
   static Future<void> update(Todo t) async {
-    final d = await db;
-    final map = t.toMap();
+    final d = await db; final map = t.toMap();
     if (t.sortOrder == 0) {
       final e = await d.query('todos', columns: ['sort_order'], where: 'id = ?', whereArgs: [t.id]);
       if (e.isNotEmpty) map['sort_order'] = e.first['sort_order'];
     }
     await d.update('todos', map, where: 'id = ?', whereArgs: [t.id]);
   }
-  static Future<void> updateSortOrder(int id, int o) async =>
-      (await db).update('todos', {'sort_order': o}, where: 'id = ?', whereArgs: [id]);
+  static Future<void> updateSortOrder(int id, int o) async => (await db).update('todos', {'sort_order': o}, where: 'id = ?', whereArgs: [id]);
   static Future<void> delete(int id) async {
     final d = await db;
     for (final t in ['todos', 'completions', 'skips', 'overrides']) {
@@ -174,9 +175,9 @@ class DB {
     } else await d.delete('skips', where: 'todo_id = ? AND date = ?', whereArgs: [id, ds]);
   }
   static Future<void> setOverride(int id, DateTime day, String t, String? desc, String? time) async =>
-      (await db).insert('overrides', {'todo_id': id, 'date': fmtDate(day), 'title': t, 'description': desc, 'due_time': time}, conflictAlgorithm: ConflictAlgorithm.replace);
+    (await db).insert('overrides', {'todo_id': id, 'date': fmtDate(day), 'title': t, 'description': desc, 'due_time': time}, conflictAlgorithm: ConflictAlgorithm.replace);
   static Future<void> removeOverride(int id, DateTime day) async =>
-      (await db).delete('overrides', where: 'todo_id = ? AND date = ?', whereArgs: [id, fmtDate(day)]);
+    (await db).delete('overrides', where: 'todo_id = ? AND date = ?', whereArgs: [id, fmtDate(day)]);
   static Future<Map<int, int>> streaks(DateTime today) async {
     final d = await db;
     final since = fmtDate(today.subtract(const Duration(days: 365)));
@@ -193,27 +194,70 @@ class DB {
     }
     return out;
   }
+
+  // ---- Quote ops ----
+  static Future<List<Quote>> allQuotes() async =>
+    (await db).query('quotes', orderBy: 'id DESC').then((r) => r.map(Quote.fromMap).toList());
+
+  static Future<int> addQuote(Quote q) async => (await db).insert('quotes', q.toMap());
+
+  static Future<void> deleteQuote(int id) async {
+    final d = await db;
+    await d.delete('quotes', where: 'id = ?', whereArgs: [id]);
+    await d.delete('quote_history', where: 'quote_id = ?', whereArgs: [id]);
+  }
+
+  static Future<Quote?> todayQuote() async {
+    final d = await db;
+    final today = fmtDate(DateTime.now());
+    // 1) Already picked for today?
+    final existing = await d.rawQuery('''
+      SELECT q.* FROM quotes q JOIN quote_history h ON h.quote_id = q.id
+      WHERE h.shown_date = ? LIMIT 1
+    ''', [today]);
+    if (existing.isNotEmpty) return Quote.fromMap(existing.first);
+
+    // 2) No quotes yet?
+    final all = await d.query('quotes');
+    if (all.isEmpty) return null;
+
+    // 3) Pick one not yet shown in this cycle
+    final shownRows = await d.query('quote_history', columns: ['quote_id']);
+    final shownIds = shownRows.map((r) => r['quote_id'] as int).toSet();
+    var pool = all.where((q) => !shownIds.contains(q['id'] as int)).toList();
+
+    // 4) Cycle finished? reset
+    if (pool.isEmpty) {
+      await d.delete('quote_history');
+      pool = all;
+    }
+
+    final picked = pool[Random().nextInt(pool.length)];
+    await d.insert('quote_history', {'quote_id': picked['id'], 'shown_date': today});
+    return Quote.fromMap(picked);
+  }
 }
 
 // ---------- HOME ----------
 class HomePage extends StatefulWidget {
   final ThemeMode mode; final VoidCallback onToggleMode;
   const HomePage({super.key, required this.mode, required this.onToggleMode});
-  @override
-  State<HomePage> createState() => _HomePageState();
+  @override State<HomePage> createState() => _HomePageState();
 }
-
 class _HomePageState extends State<HomePage> {
   DateTime _sel = DateTime.now();
   List<DayTask> _tasks = [];
   Map<int, int> _streaks = {};
+  Quote? _quote;
   bool _loading = true; bool _showSkipped = false;
   @override void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final l = await DB.forDate(_sel); final s = await DB.streaks(DateTime.now());
-    setState(() { _tasks = l; _streaks = s; _loading = false; });
+    final l = await DB.forDate(_sel);
+    final s = await DB.streaks(DateTime.now());
+    final q = await DB.todayQuote();
+    setState(() { _tasks = l; _streaks = s; _quote = q; _loading = false; });
   }
   void _shift(int d) { setState(() => _sel = _sel.add(Duration(days: d))); _load(); }
   Future<void> _pickDate() async {
@@ -259,12 +303,10 @@ class _HomePageState extends State<HomePage> {
     final a = await showModalBottomSheet<String>(context: context, builder: (_) => SafeArea(child: Column(
       mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: const Icon(Icons.edit), title: const Text('Edit series'), onTap: () => Navigator.pop(context, 'edit')),
-        ListTile(
-          leading: Icon(dt.overridden ? Icons.restart_alt : Icons.tune),
+        ListTile(leading: Icon(dt.overridden ? Icons.restart_alt : Icons.tune),
           title: Text(dt.overridden ? 'Reset to series default' : 'Override this day'),
           onTap: () => Navigator.pop(context, 'override')),
-        ListTile(
-          leading: Icon(dt.skipped ? Icons.undo : Icons.event_busy_outlined),
+        ListTile(leading: Icon(dt.skipped ? Icons.undo : Icons.event_busy_outlined),
           title: Text(dt.skipped ? 'Unskip this day' : 'Skip this day'),
           onTap: () => Navigator.pop(context, 'skip')),
         ListTile(leading: const Icon(Icons.delete_outline, color: Colors.red),
@@ -275,6 +317,10 @@ class _HomePageState extends State<HomePage> {
     if (a == 'override') await _openOverride(dt);
     if (a == 'skip') { await DB.toggleSkip(dt.todo.id!, _sel, !dt.skipped); _load(); }
     if (a == 'delete') await _confirmDelete(dt.todo);
+  }
+  Future<void> _openQuotes() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QuotesScreen()));
+    _load();
   }
   Color _pc(int p) => p == 1 ? Colors.red : p == 2 ? Colors.orange : Colors.blue;
   String _t12(String hhmm) {
@@ -295,8 +341,7 @@ class _HomePageState extends State<HomePage> {
     return s;
   }
 
-  @override
-  Widget build(BuildContext ctx) {
+  @override Widget build(BuildContext ctx) {
     final label = DateFormat('EEEE, d MMM yyyy').format(_sel);
     final vis = _showSkipped ? _tasks : _tasks.where((t) => !t.skipped).toList();
     final skipped = _tasks.where((t) => t.skipped).length;
@@ -304,13 +349,46 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(title: const Text('My Tasks'), actions: [
         if (skipped > 0)
           IconButton(icon: Icon(_showSkipped ? Icons.visibility : Icons.visibility_off),
-            onPressed: () => setState(() => _showSkipped = !_showSkipped),
-            tooltip: _showSkipped ? 'Hide skipped' : 'Show $skipped skipped'),
+            onPressed: () => setState(() => _showSkipped = !_showSkipped)),
         IconButton(icon: Icon(widget.mode == ThemeMode.dark ? Icons.light_mode : Icons.dark_mode),
-          onPressed: widget.onToggleMode, tooltip: 'Theme'),
+          onPressed: widget.onToggleMode),
         IconButton(icon: const Icon(Icons.calendar_month), onPressed: _pickDate),
       ]),
       body: Column(children: [
+        // ---------- QUOTE CARD ----------
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: _openQuotes,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: [
+                  Theme.of(ctx).colorScheme.primary.withOpacity(0.12),
+                  Theme.of(ctx).colorScheme.secondary.withOpacity(0.08),
+                ]),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Theme.of(ctx).colorScheme.primary.withOpacity(0.2)),
+              ),
+              child: Row(children: [
+                Icon(Icons.format_quote, color: Theme.of(ctx).colorScheme.primary, size: 22),
+                const SizedBox(width: 10),
+                Expanded(child: _quote == null
+                  ? Text('Add your first quote →', style: TextStyle(color: Theme.of(ctx).colorScheme.primary, fontStyle: FontStyle.italic))
+                  : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(_quote!.text, style: const TextStyle(fontStyle: FontStyle.italic, fontSize: 13, height: 1.35)),
+                      if (_quote!.author != null && _quote!.author!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text('— ${_quote!.author}', style: TextStyle(fontSize: 11, color: Theme.of(ctx).colorScheme.primary)),
+                      ],
+                    ])),
+                Icon(Icons.chevron_right, color: Theme.of(ctx).colorScheme.primary, size: 18),
+              ]),
+            ),
+          ),
+        ),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: Row(children: [
           IconButton(icon: const Icon(Icons.chevron_left), onPressed: () => _shift(-1)),
           Expanded(child: Center(child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)))),
@@ -324,9 +402,7 @@ class _HomePageState extends State<HomePage> {
                 _tasks.isEmpty ? 'No tasks for this day.\nTap + to add one.' : 'All tasks hidden or skipped.',
                 textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey))))
             : ReorderableListView.builder(
-                buildDefaultDragHandles: false,
-                itemCount: vis.length,
-                onReorder: _onReorder,
+                buildDefaultDragHandles: false, itemCount: vis.length, onReorder: _onReorder,
                 itemBuilder: (_, i) {
                   final dt = vis[i]; final t = dt.todo;
                   final strike = dt.done || dt.skipped;
@@ -364,12 +440,84 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
+// ---------- QUOTES SCREEN ----------
+class QuotesScreen extends StatefulWidget {
+  const QuotesScreen({super.key});
+  @override State<QuotesScreen> createState() => _QuotesScreenState();
+}
+class _QuotesScreenState extends State<QuotesScreen> {
+  List<Quote> _quotes = []; Quote? _today; bool _loading = true;
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final q = await DB.allQuotes(); final t = await DB.todayQuote();
+    setState(() { _quotes = q; _today = t; _loading = false; });
+  }
+  Future<void> _add() async {
+    final ctrl = TextEditingController(); final ac = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Add quote'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: ctrl, autofocus: true, maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Quote', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        TextField(controller: ac,
+          decoration: const InputDecoration(labelText: 'Author (optional)', border: OutlineInputBorder())),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
+      ]));
+    if (ok == true && ctrl.text.trim().isNotEmpty) {
+      await DB.addQuote(Quote(text: ctrl.text.trim(), author: ac.text.trim().isEmpty ? null : ac.text.trim()));
+      _load();
+    }
+  }
+  Future<void> _del(Quote q) async {
+    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Delete quote?'),
+      content: Text(q.text),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+      ]));
+    if (ok == true) { await DB.deleteQuote(q.id!); _load(); }
+  }
+  @override Widget build(BuildContext c) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Quotes')),
+      body: _loading ? const Center(child: CircularProgressIndicator())
+        : _quotes.isEmpty
+          ? const Center(child: Padding(padding: EdgeInsets.all(32),
+              child: Text('No quotes yet.\nTap + to add your first one.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey))))
+          : ListView.builder(
+              padding: const EdgeInsets.only(bottom: 80),
+              itemCount: _quotes.length,
+              itemBuilder: (_, i) {
+                final q = _quotes[i];
+                final isToday = _today?.id == q.id;
+                return Card(margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: ListTile(
+                    leading: Icon(isToday ? Icons.star : Icons.format_quote,
+                      color: isToday ? Theme.of(c).colorScheme.primary : Colors.grey),
+                    title: Text(q.text),
+                    subtitle: Text([
+                      if (q.author != null && q.author!.isNotEmpty) '— ${q.author}',
+                      if (isToday) 'Today\'s quote',
+                    ].join(' · '), style: TextStyle(color: isToday ? Theme.of(c).colorScheme.primary : Colors.grey)),
+                    trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => _del(q)),
+                  ));
+              }),
+      floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
+    );
+  }
+}
+
 // ---------- ADD/EDIT SHEET ----------
 class AddTodoSheet extends StatefulWidget {
   final DateTime initialDate; final Todo? existing;
   const AddTodoSheet({super.key, required this.initialDate, this.existing});
-  @override
-  State<AddTodoSheet> createState() => _AddTodoSheetState();
+  @override State<AddTodoSheet> createState() => _AddTodoSheetState();
 }
 class _AddTodoSheetState extends State<AddTodoSheet> {
   final _ti = TextEditingController(); final _de = TextEditingController();
@@ -413,8 +561,7 @@ class _AddTodoSheetState extends State<AddTodoSheet> {
     if (mounted) Navigator.of(context).pop(true);
   }
   Color _pc(int p) => p == 1 ? Colors.red : p == 2 ? Colors.orange : Colors.blue;
-  @override
-  Widget build(BuildContext c) {
+  @override Widget build(BuildContext c) {
     final pad = MediaQuery.of(c).viewInsets.bottom;
     return Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + pad), child: SingleChildScrollView(child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -480,8 +627,7 @@ class _OverrideSheetState extends State<OverrideSheet> {
     final p = await showTimePicker(context: context, initialTime: init);
     if (p != null) setState(() => _time = '${p.hour.toString().padLeft(2, '0')}:${p.minute.toString().padLeft(2, '0')}');
   }
-  @override
-  Widget build(BuildContext c) {
+  @override Widget build(BuildContext c) {
     final pad = MediaQuery.of(c).viewInsets.bottom;
     return Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + pad), child: SingleChildScrollView(child: Column(
       mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
