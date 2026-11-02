@@ -8,8 +8,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:open_file/open_file.dart';
+import 'pin_helper.dart';
+import 'usage_helper.dart';
+import 'backup_helper.dart';
+import 'settings_page.dart';
+import 'stats_page.dart';
 
-void main() => runApp(const TodoApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  UsageHelper.recordOpen();
+  runApp(const TodoApp());
+}
 String fmtDate(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
 // ============================================================
@@ -52,21 +61,63 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _index = 0;
+  int _refreshKey = 0;
+  bool _credsUnlocked = false;
+
+  void _refreshAll() => setState(() { _refreshKey++; _credsUnlocked = false; });
+
+  Future<void> _onTabSelected(int i) async {
+    if (i == 5 && !_credsUnlocked) {
+      final enabled = await PinHelper.isEnabled();
+      if (enabled) {
+        final pin = await _askPin();
+        if (pin == null) return;
+        final ok = await PinHelper.verify(pin);
+        if (!ok) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Wrong PIN')));
+          return;
+        }
+        _credsUnlocked = true;
+      }
+    }
+    setState(() => _index = i);
+  }
+
+  Future<String?> _askPin() async {
+    final ctrl = TextEditingController();
+    return showDialog<String>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Enter PIN'),
+      content: TextField(controller: ctrl, keyboardType: TextInputType.number,
+        obscureText: true, autofocus: true, maxLength: 6,
+        decoration: const InputDecoration(hintText: '••••', border: OutlineInputBorder())),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, ctrl.text), child: const Text('Unlock')),
+      ]));
+  }
+
   @override Widget build(BuildContext c) {
     final pages = [
-      TasksPage(mode: widget.mode, onToggleMode: widget.onToggleMode),
+      TasksPage(mode: widget.mode, onToggleMode: widget.onToggleMode, onRefreshAll: _refreshAll),
       const NotesPage(),
       const MocksPage(),
+      const ExamsPage(),
+      const WatchPage(),
+      const CredsPage(),
     ];
     return Scaffold(
-      body: IndexedStack(index: _index, children: pages),
+      body: IndexedStack(key: ValueKey(_refreshKey), index: _index, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: _onTabSelected,
         destinations: const [
           NavigationDestination(icon: Icon(Icons.checklist), label: 'Tasks'),
           NavigationDestination(icon: Icon(Icons.folder_outlined), label: 'Notes'),
           NavigationDestination(icon: Icon(Icons.quiz_outlined), label: 'Mocks'),
+          NavigationDestination(icon: Icon(Icons.school_outlined), label: 'Exams'),
+          NavigationDestination(icon: Icon(Icons.movie_outlined), label: 'Watch'),
+          NavigationDestination(icon: Icon(Icons.key_outlined), label: 'Creds'),
         ],
       ),
     );
@@ -160,7 +211,7 @@ class DB {
   static Future<Database> get db async {
     if (_db != null) return _db!;
     final path = p.join(await getDatabasesPath(), 'todo.db');
-    _db = await openDatabase(path, version: 7,
+    _db = await openDatabase(path, version: 9,
       onCreate: (d, v) => _createAll(d),
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
@@ -219,6 +270,15 @@ class DB {
             }
           } catch (_) {}
         }
+        if (oldV < 8) {
+          await d.execute('CREATE TABLE IF NOT EXISTS exams(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, exam_date TEXT, notes TEXT, created_at TEXT NOT NULL)');
+          await d.execute('CREATE TABLE IF NOT EXISTS exam_stages(id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, stage_date TEXT, fee REAL, updated_at TEXT NOT NULL)');
+          await d.execute('CREATE TABLE IF NOT EXISTS watch_items(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, item_type TEXT NOT NULL, status TEXT NOT NULL, current_season INTEGER DEFAULT 0, current_episode INTEGER DEFAULT 0, total_seasons INTEGER, total_episodes INTEGER, rating REAL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+          await d.execute('CREATE TABLE IF NOT EXISTS credentials(id INTEGER PRIMARY KEY AUTOINCREMENT, media TEXT NOT NULL, account_name TEXT, username TEXT, password TEXT, phone TEXT, link TEXT, notes TEXT, created_at TEXT NOT NULL)');
+        }
+        if (oldV < 9) {
+          await d.execute('CREATE TABLE IF NOT EXISTS daily_log(date TEXT PRIMARY KEY, tasks_shown INTEGER NOT NULL, tasks_done INTEGER NOT NULL, updated_at TEXT NOT NULL)');
+        }
       });
     return _db!;
   }
@@ -245,6 +305,11 @@ class DB {
       time_minutes INTEGER, notes TEXT, created_at TEXT NOT NULL)''');
     await d.execute('CREATE TABLE folders(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, parent_id INTEGER, created_at TEXT NOT NULL)');
     await d.execute('CREATE TABLE files(id INTEGER PRIMARY KEY AUTOINCREMENT, folder_id INTEGER, file_name TEXT NOT NULL, file_path TEXT NOT NULL, created_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE exams(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, exam_date TEXT, notes TEXT, created_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE exam_stages(id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, stage_date TEXT, fee REAL, updated_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE watch_items(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, item_type TEXT NOT NULL, status TEXT NOT NULL, current_season INTEGER DEFAULT 0, current_episode INTEGER DEFAULT 0, total_seasons INTEGER, total_episodes INTEGER, rating REAL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE credentials(id INTEGER PRIMARY KEY AUTOINCREMENT, media TEXT NOT NULL, account_name TEXT, username TEXT, password TEXT, phone TEXT, link TEXT, notes TEXT, created_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE daily_log(date TEXT PRIMARY KEY, tasks_shown INTEGER NOT NULL, tasks_done INTEGER NOT NULL, updated_at TEXT NOT NULL)');
   }
 
   // ---------- TODOS ----------
@@ -472,14 +537,85 @@ class DB {
     ''', [subject, subject]);
     return rows.map((r) => r['topic'] as String).toList()..sort();
   }
+
+  // ---------- EXAMS ----------
+  static Future<int> insertExam(String name, String? examDate, String? notes) async {
+    final d = await db;
+    final id = await d.insert('exams', {'name': name, 'exam_date': examDate, 'notes': notes, 'created_at': fmtDate(DateTime.now())});
+    for (final s in ['Application', 'Prelims', 'Mains', 'Interview']) {
+      await d.insert('exam_stages', {'exam_id': id, 'name': s, 'status': 'not_started', 'updated_at': fmtDate(DateTime.now())});
+    }
+    return id;
+  }
+  static Future<void> updateExam(int id, String name, String? examDate, String? notes) async =>
+    (await db).update('exams', {'name': name, 'exam_date': examDate, 'notes': notes}, where: 'id = ?', whereArgs: [id]);
+  static Future<void> deleteExam(int id) async {
+    final d = await db;
+    await d.delete('exams', where: 'id = ?', whereArgs: [id]);
+    await d.delete('exam_stages', where: 'exam_id = ?', whereArgs: [id]);
+  }
+  static Future<List<Map<String, dynamic>>> allExams() async =>
+    (await db).query('exams', orderBy: 'exam_date IS NULL, exam_date ASC, id DESC');
+  static Future<List<Map<String, dynamic>>> examStages(int examId) async =>
+    (await db).query('exam_stages', where: 'exam_id = ?', whereArgs: [examId], orderBy: 'id ASC');
+  static Future<void> addStage(int examId, String name) async =>
+    (await db).insert('exam_stages', {'exam_id': examId, 'name': name, 'status': 'not_started', 'updated_at': fmtDate(DateTime.now())});
+  static Future<void> updateStage(int id, {String? name, String? status, String? date, double? fee}) async {
+    final map = <String, dynamic>{'updated_at': fmtDate(DateTime.now())};
+    if (name != null) map['name'] = name;
+    if (status != null) map['status'] = status;
+    if (date != null) map['stage_date'] = date;
+    if (fee != null) map['fee'] = fee;
+    await (await db).update('exam_stages', map, where: 'id = ?', whereArgs: [id]);
+  }
+  static Future<void> deleteStage(int id) async =>
+    (await db).delete('exam_stages', where: 'id = ?', whereArgs: [id]);
+
+  // ---------- WATCHLIST ----------
+  static Future<int> insertWatch(Map<String, dynamic> m) async =>
+    (await db).insert('watch_items', m);
+  static Future<void> updateWatch(int id, Map<String, dynamic> m) async =>
+    (await db).update('watch_items', m, where: 'id = ?', whereArgs: [id]);
+  static Future<void> deleteWatch(int id) async =>
+    (await db).delete('watch_items', where: 'id = ?', whereArgs: [id]);
+  static Future<List<Map<String, dynamic>>> allWatch() async =>
+    (await db).query('watch_items', orderBy: 'updated_at DESC');
+
+  // ---------- CREDENTIALS ----------
+  static Future<int> insertCred(Map<String, dynamic> m) async =>
+    (await db).insert('credentials', m);
+  static Future<void> updateCred(int id, Map<String, dynamic> m) async =>
+    (await db).update('credentials', m, where: 'id = ?', whereArgs: [id]);
+  static Future<void> deleteCred(int id) async =>
+    (await db).delete('credentials', where: 'id = ?', whereArgs: [id]);
+  static Future<List<Map<String, dynamic>>> allCreds() async =>
+    (await db).query('credentials', orderBy: 'media ASC, id DESC');
+
+  // ---------- QUOTES BULK IMPORT ----------
+  static Future<int> importQuotes(List<Quote> quotes) async {
+    final d = await db;
+    final batch = d.batch();
+    for (final q in quotes) { batch.insert('quotes', q.toMap()); }
+    await batch.commit(noResult: true);
+    return quotes.length;
+  }
+
+  static Future<void> logDaily(DateTime day, int shown, int done) async {
+    await (await db).insert('daily_log',
+      {'date': fmtDate(day), 'tasks_shown': shown, 'tasks_done': done,
+       'updated_at': DateTime.now().toIso8601String()},
+      conflictAlgorithm: ConflictAlgorithm.replace);
+  }
 }
 
 // ============================================================
 // TASKS PAGE (was HomePage)
 // ============================================================
 class TasksPage extends StatefulWidget {
-  final ThemeMode mode; final VoidCallback onToggleMode;
-  const TasksPage({super.key, required this.mode, required this.onToggleMode});
+  final ThemeMode mode;
+  final VoidCallback onToggleMode;
+  final VoidCallback? onRefreshAll;
+  const TasksPage({super.key, required this.mode, required this.onToggleMode, this.onRefreshAll});
   @override State<TasksPage> createState() => _TasksPageState();
 }
 
@@ -494,6 +630,7 @@ class _TasksPageState extends State<TasksPage> {
     setState(() => _loading = true);
     final l = await DB.forDate(_sel); final s = await DB.streaks(DateTime.now());
     final q = await DB.todayQuote();
+    await DB.logDaily(_sel, l.length, l.where((t) => t.done).length);
     setState(() { _tasks = l; _streaks = s; _quote = q; _loading = false; });
   }
   void _shift(int d) { setState(() => _sel = _sel.add(Duration(days: d))); _load(); }
@@ -587,6 +724,12 @@ class _TasksPageState extends State<TasksPage> {
         if (skipped > 0)
           IconButton(icon: Icon(_showSkipped ? Icons.visibility : Icons.visibility_off),
             onPressed: () => setState(() => _showSkipped = !_showSkipped)),
+        IconButton(icon: const Icon(Icons.insights), tooltip: 'My Progress',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const StatsPage()))),
+        IconButton(icon: const Icon(Icons.settings_outlined), tooltip: 'Settings',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => SettingsPage(onRefreshAll: widget.onRefreshAll)))),
         IconButton(icon: Icon(widget.mode == ThemeMode.dark ? Icons.light_mode : Icons.dark_mode),
           onPressed: widget.onToggleMode),
         IconButton(icon: const Icon(Icons.calendar_month), onPressed: _pickDate),
@@ -710,9 +853,45 @@ class _QuotesScreenState extends State<QuotesScreen> {
       ]));
     if (ok == true) { await DB.deleteQuote(q.id!); _load(); }
   }
+
+  Future<void> _importQuotes() async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Import Quotes'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Paste one quote per line. Optional author: quote | author',
+          style: TextStyle(fontSize: 12, color: Colors.grey)),
+        const SizedBox(height: 8),
+        TextField(controller: ctrl, maxLines: 10, autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'Stay hungry, stay foolish | Steve Jobs\nThe only way to do great work is to love what you do.',
+            border: OutlineInputBorder())),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Import')),
+      ]));
+    if (ok != true) return;
+    final lines = ctrl.text.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+    final parsed = <Quote>[];
+    for (final line in lines) {
+      final parts = line.split('|').map((p) => p.trim()).toList();
+      final text = parts[0];
+      final author = parts.length > 1 && parts[1].isNotEmpty ? parts[1] : null;
+      if (text.isNotEmpty) parsed.add(Quote(text: text, author: author));
+    }
+    if (parsed.isEmpty) return;
+    final count = await DB.importQuotes(parsed);
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported $count quotes')));
+    _load();
+  }
+
   @override Widget build(BuildContext c) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Quotes')),
+      appBar: AppBar(title: const Text('Quotes'), actions: [
+        IconButton(icon: const Icon(Icons.file_upload_outlined),
+          tooltip: 'Import quotes', onPressed: _importQuotes),
+      ]),
       body: _loading ? const Center(child: CircularProgressIndicator())
         : _quotes.isEmpty
           ? const Center(child: Padding(padding: EdgeInsets.all(32),
@@ -1439,3 +1618,689 @@ class _OverrideSheetState extends State<OverrideSheet> {
       ])));
   }
 }
+
+
+// ============================================================
+// EXAMS
+// ============================================================
+class ExamsPage extends StatefulWidget {
+  const ExamsPage({super.key});
+  @override State<ExamsPage> createState() => _ExamsPageState();
+}
+class _ExamsPageState extends State<ExamsPage> {
+  List<Map<String, dynamic>> _exams = []; bool _loading = true;
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final e = await DB.allExams();
+    setState(() { _exams = e; _loading = false; });
+  }
+  Future<void> _add() async {
+    final created = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
+      builder: (_) => const AddExamSheet());
+    if (created == true) _load();
+  }
+  Future<void> _open(Map<String, dynamic> exam) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ExamDetailPage(exam: exam)));
+    _load();
+  }
+  @override Widget build(BuildContext c) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Upcoming Exams')),
+      body: _loading ? const Center(child: CircularProgressIndicator())
+        : _exams.isEmpty
+          ? const Center(child: Padding(padding: EdgeInsets.all(32),
+              child: Text('No exams yet.\nTap + to track your first exam.',
+                textAlign: TextAlign.center, style: TextStyle(color: Colors.grey))))
+          : ListView.builder(padding: const EdgeInsets.only(bottom: 100), itemCount: _exams.length,
+              itemBuilder: (_, i) {
+                final e = _exams[i];
+                final examDate = e['exam_date'] as String?;
+                final notes = e['notes'] as String?;
+                return Card(margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: ListTile(
+                    leading: const Icon(Icons.school, color: Colors.indigo),
+                    title: Text(e['name'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Text([
+                      if (examDate != null) 'Exam: $examDate',
+                      if (notes != null && notes.isNotEmpty) notes,
+                    ].join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _open(e),
+                  ));
+              }),
+      floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
+    );
+  }
+}
+
+class AddExamSheet extends StatefulWidget {
+  final Map<String, dynamic>? existing;
+  const AddExamSheet({super.key, this.existing});
+  @override State<AddExamSheet> createState() => _AddExamSheetState();
+}
+class _AddExamSheetState extends State<AddExamSheet> {
+  final _name = TextEditingController();
+  final _notes = TextEditingController();
+  DateTime? _date;
+  bool _saving = false;
+  @override void initState() {
+    super.initState();
+    if (widget.existing != null) {
+      _name.text = widget.existing!['name'] as String;
+      _notes.text = (widget.existing!['notes'] as String?) ?? '';
+      final d = widget.existing!['exam_date'] as String?;
+      if (d != null) _date = DateTime.parse(d);
+    }
+  }
+  @override void dispose() { _name.dispose(); _notes.dispose(); super.dispose(); }
+  Future<void> _pickDate() async {
+    final p = await showDatePicker(context: context, initialDate: _date ?? DateTime.now(),
+      firstDate: DateTime(2020), lastDate: DateTime(2100));
+    if (p != null) setState(() => _date = p);
+  }
+  Future<void> _save() async {
+    if (_name.text.trim().isEmpty) return;
+    setState(() => _saving = true);
+    if (widget.existing == null) {
+      await DB.insertExam(_name.text.trim(), _date != null ? fmtDate(_date!) : null,
+        _notes.text.trim().isEmpty ? null : _notes.text.trim());
+    } else {
+      await DB.updateExam(widget.existing!['id'] as int, _name.text.trim(),
+        _date != null ? fmtDate(_date!) : null, _notes.text.trim().isEmpty ? null : _notes.text.trim());
+    }
+    if (mounted) Navigator.of(context).pop(true);
+  }
+  @override Widget build(BuildContext c) {
+    final pad = MediaQuery.of(c).viewInsets.bottom;
+    return Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + pad), child: SingleChildScrollView(child: Column(
+      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(widget.existing == null ? 'New Exam' : 'Edit Exam', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        TextField(controller: _name, autofocus: widget.existing == null,
+          decoration: const InputDecoration(labelText: 'Exam name', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: Text(_date == null ? 'Exam date: not set' : 'Exam date: ${fmtDate(_date!)}')),
+          TextButton.icon(onPressed: _pickDate, icon: const Icon(Icons.event), label: const Text('Pick')),
+          if (_date != null) IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(() => _date = null)),
+        ]),
+        const SizedBox(height: 12),
+        TextField(controller: _notes, maxLines: 2,
+          decoration: const InputDecoration(labelText: 'Notes (optional)', border: OutlineInputBorder())),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: _saving ? null : _save,
+          child: _saving ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Text('Save exam')),
+        const SizedBox(height: 8),
+      ])));
+  }
+}
+
+class ExamDetailPage extends StatefulWidget {
+  final Map<String, dynamic> exam;
+  const ExamDetailPage({super.key, required this.exam});
+  @override State<ExamDetailPage> createState() => _ExamDetailPageState();
+}
+class _ExamDetailPageState extends State<ExamDetailPage> {
+  List<Map<String, dynamic>> _stages = []; bool _loading = true;
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final s = await DB.examStages(widget.exam['id'] as int);
+    setState(() { _stages = s; _loading = false; });
+  }
+  String _label(String s) => {'not_started':'Not Started','in_progress':'In Progress','applied':'Applied','selected':'Selected','not_selected':'Not Selected','waitlisted':'Waitlisted','cancelled':'Cancelled'}[s] ?? s;
+  Color _color(String s) => {'not_started':Colors.grey,'in_progress':Colors.blue,'applied':Colors.indigo,'selected':Colors.green,'not_selected':Colors.red,'waitlisted':Colors.orange,'cancelled':Colors.grey}[s] ?? Colors.grey;
+  Future<void> _editExam() async {
+    final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
+      builder: (_) => AddExamSheet(existing: widget.exam));
+    if (ok == true && mounted) Navigator.of(context).pop();
+  }
+  Future<void> _deleteExam() async {
+    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Delete this exam?'),
+      content: Text(widget.exam['name'] as String),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+      ]));
+    if (ok == true) {
+      await DB.deleteExam(widget.exam['id'] as int);
+      if (mounted) Navigator.of(context).pop();
+    }
+  }
+  Future<void> _addStage() async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Add stage'),
+      content: TextField(controller: ctrl, autofocus: true,
+        decoration: const InputDecoration(labelText: 'Stage name', border: OutlineInputBorder())),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Add')),
+      ]));
+    if (ok == true && ctrl.text.trim().isNotEmpty) { await DB.addStage(widget.exam['id'] as int, ctrl.text.trim()); _load(); }
+  }
+  Future<void> _editStage(Map<String, dynamic> stage) async {
+    final r = await showModalBottomSheet<Map<String, dynamic>?>(context: context, isScrollControlled: true,
+      builder: (_) => EditStageSheet(stage: stage));
+    if (r == null) return;
+    if (r['delete'] == true) await DB.deleteStage(stage['id'] as int);
+    else await DB.updateStage(stage['id'] as int, name: r['name'] as String?, status: r['status'] as String?, date: r['date'] as String?, fee: r['fee'] as double?);
+    _load();
+  }
+  @override Widget build(BuildContext c) {
+    final examDate = widget.exam['exam_date'] as String?;
+    final notes = widget.exam['notes'] as String?;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.exam['name'] as String),
+        actions: [
+          IconButton(icon: const Icon(Icons.edit_outlined), onPressed: _editExam),
+          IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red), onPressed: _deleteExam),
+        ],
+      ),
+      body: _loading ? const Center(child: CircularProgressIndicator())
+        : ListView(padding: const EdgeInsets.all(12), children: [
+            if (examDate != null || notes != null)
+              Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (examDate != null) Text('📅 Exam date: $examDate'),
+                if (notes != null && notes.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(notes, style: const TextStyle(color: Colors.grey)),
+                ],
+              ]))),
+            const SizedBox(height: 12),
+            Row(children: [
+              const Text('Stages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              const Spacer(),
+              TextButton.icon(onPressed: _addStage, icon: const Icon(Icons.add), label: const Text('Add stage')),
+            ]),
+            const SizedBox(height: 4),
+            ..._stages.map((s) {
+              final status = s['status'] as String;
+              final fee = s['fee'] as num?;
+              final sd = s['stage_date'] as String?;
+              return Card(margin: const EdgeInsets.only(bottom: 6), child: ListTile(
+                leading: CircleAvatar(backgroundColor: _color(status).withOpacity(0.2),
+                  child: Icon(Icons.checklist, color: _color(status), size: 18)),
+                title: Text(s['name'] as String),
+                subtitle: Text([
+                  _label(status),
+                  if (sd != null) 'on $sd',
+                  if (fee != null) 'fee ₹${fee.toStringAsFixed(0)}',
+                ].join(' · '), style: TextStyle(color: _color(status), fontSize: 12)),
+                trailing: const Icon(Icons.edit_outlined, size: 18),
+                onTap: () => _editStage(s),
+              ));
+            }),
+          ]),
+      floatingActionButton: FloatingActionButton(onPressed: _addStage, child: const Icon(Icons.add)),
+    );
+  }
+}
+
+class EditStageSheet extends StatefulWidget {
+  final Map<String, dynamic> stage;
+  const EditStageSheet({super.key, required this.stage});
+  @override State<EditStageSheet> createState() => _EditStageSheetState();
+}
+class _EditStageSheetState extends State<EditStageSheet> {
+  late TextEditingController _name;
+  late TextEditingController _fee;
+  late String _status;
+  DateTime? _date;
+  @override void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.stage['name'] as String);
+    final f = widget.stage['fee'] as num?;
+    _fee = TextEditingController(text: f == null ? '' : f.toString());
+    _status = widget.stage['status'] as String;
+    final d = widget.stage['stage_date'] as String?;
+    if (d != null) _date = DateTime.parse(d);
+  }
+  @override void dispose() { _name.dispose(); _fee.dispose(); super.dispose(); }
+  Future<void> _pickDate() async {
+    final p = await showDatePicker(context: context, initialDate: _date ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100));
+    if (p != null) setState(() => _date = p);
+  }
+  @override Widget build(BuildContext c) {
+    final pad = MediaQuery.of(c).viewInsets.bottom;
+    final statuses = [
+      ('not_started','Not Started'), ('in_progress','In Progress'), ('applied','Applied'),
+      ('selected','Selected'), ('not_selected','Not Selected'), ('waitlisted','Waitlisted'), ('cancelled','Cancelled'),
+    ];
+    return Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + pad), child: SingleChildScrollView(child: Column(
+      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Edit Stage', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        TextField(controller: _name, decoration: const InputDecoration(labelText: 'Stage name', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        const Text('Status', style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: statuses.map((s) => ChoiceChip(
+          label: Text(s.$2), selected: _status == s.$1, onSelected: (_) => setState(() => _status = s.$1))).toList()),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: Text(_date == null ? 'Date: not set' : 'Date: ${fmtDate(_date!)}')),
+          TextButton.icon(onPressed: _pickDate, icon: const Icon(Icons.event), label: const Text('Pick')),
+          if (_date != null) IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(() => _date = null)),
+        ]),
+        const SizedBox(height: 8),
+        TextField(controller: _fee, keyboardType: TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Fee (₹, optional)', border: OutlineInputBorder())),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: () => Navigator.of(c).pop({
+          'name': _name.text.trim().isEmpty ? null : _name.text.trim(),
+          'status': _status, 'date': _date != null ? fmtDate(_date!) : null,
+          'fee': double.tryParse(_fee.text.trim()),
+        }), child: const Text('Save')),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: () => Navigator.of(c).pop({'delete': true}),
+          child: const Text('Delete stage', style: TextStyle(color: Colors.red))),
+        const SizedBox(height: 8),
+      ])));
+  }
+}
+
+// ============================================================
+// WATCHLIST
+// ============================================================
+class WatchPage extends StatefulWidget {
+  const WatchPage({super.key});
+  @override State<WatchPage> createState() => _WatchPageState();
+}
+class _WatchPageState extends State<WatchPage> {
+  List<Map<String, dynamic>> _items = []; bool _loading = true;
+  String _filter = 'all';
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final i = await DB.allWatch();
+    setState(() { _items = i; _loading = false; });
+  }
+  Future<void> _add() async {
+    final created = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => const EditWatchSheet());
+    if (created == true) _load();
+  }
+  Future<void> _edit(Map<String, dynamic> item) async {
+    final saved = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => EditWatchSheet(existing: item));
+    if (saved == true) _load();
+  }
+  Future<void> _bump(Map<String, dynamic> item, int d) async {
+    final cur = (item['current_episode'] as int?) ?? 0;
+    final tot = (item['total_episodes'] as int?) ?? 9999;
+    final next = (cur + d).clamp(0, tot);
+    await DB.updateWatch(item['id'] as int, {
+      'current_episode': next,
+      'updated_at': fmtDate(DateTime.now()),
+      if (tot > 0 && next >= tot && item['status'] != 'completed') 'status': 'completed',
+    });
+    _load();
+  }
+  IconData _ic(String t) => t == 'movie' ? Icons.movie : t == 'anime' ? Icons.animation : Icons.tv;
+  Color _col(String s) => s == 'completed' ? Colors.green : s == 'watching' ? Colors.blue : s == 'dropped' ? Colors.grey : Colors.orange;
+  String _lab(String s) => s == 'upcoming' ? 'Upcoming' : s == 'watching' ? 'Watching' : s == 'completed' ? 'Completed' : 'Dropped';
+  @override Widget build(BuildContext c) {
+    final vis = _filter == 'all' ? _items : _items.where((i) => i['status'] == _filter).toList();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Watchlist')),
+      body: Column(children: [
+        SingleChildScrollView(scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(children: [
+            ChoiceChip(label: const Text('All'), selected: _filter == 'all', onSelected: (_) => setState(() => _filter = 'all')),
+            const SizedBox(width: 6),
+            ChoiceChip(label: const Text('Upcoming'), selected: _filter == 'upcoming', onSelected: (_) => setState(() => _filter = 'upcoming')),
+            const SizedBox(width: 6),
+            ChoiceChip(label: const Text('Watching'), selected: _filter == 'watching', onSelected: (_) => setState(() => _filter = 'watching')),
+            const SizedBox(width: 6),
+            ChoiceChip(label: const Text('Completed'), selected: _filter == 'completed', onSelected: (_) => setState(() => _filter = 'completed')),
+            const SizedBox(width: 6),
+            ChoiceChip(label: const Text('Dropped'), selected: _filter == 'dropped', onSelected: (_) => setState(() => _filter = 'dropped')),
+          ])),
+        const Divider(height: 1),
+        Expanded(child: _loading ? const Center(child: CircularProgressIndicator())
+          : vis.isEmpty
+            ? Center(child: Padding(padding: const EdgeInsets.all(32),
+                child: Text(_filter == 'all' ? 'No items yet.\nTap + to add a movie or series.' : 'No items in this filter.',
+                  textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey))))
+            : ListView.builder(padding: const EdgeInsets.only(bottom: 100), itemCount: vis.length,
+                itemBuilder: (_, i) {
+                  final m = vis[i];
+                  final type = m['item_type'] as String;
+                  final status = m['status'] as String;
+                  final curS = (m['current_season'] as int?) ?? 0;
+                  final curE = (m['current_episode'] as int?) ?? 0;
+                  final totS = m['total_seasons'] as int?;
+                  final totE = m['total_episodes'] as int?;
+                  final rating = m['rating'] as num?;
+                  final isSeries = type != 'movie';
+                  return Card(margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    child: ListTile(
+                      leading: Icon(_ic(type), color: _col(status)),
+                      title: Text(m['title'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text([
+                        _lab(status),
+                        if (isSeries && totS != null) 'S$curS/$totS',
+                        if (isSeries && totE != null) 'E$curE/$totE',
+                        if (rating != null) '⭐ ${rating.toStringAsFixed(1)}',
+                      ].join(' · '), style: TextStyle(fontSize: 12, color: _col(status))),
+                      trailing: isSeries && status == 'watching'
+                        ? Row(mainAxisSize: MainAxisSize.min, children: [
+                            IconButton(icon: const Icon(Icons.remove_circle_outline), onPressed: () => _bump(m, -1)),
+                            IconButton(icon: const Icon(Icons.add_circle, color: Colors.green), onPressed: () => _bump(m, 1)),
+                          ])
+                        : const Icon(Icons.chevron_right),
+                      onTap: () => _edit(m),
+                      onLongPress: () => _edit(m),
+                    ));
+                })),
+      ]),
+      floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
+    );
+  }
+}
+
+class EditWatchSheet extends StatefulWidget {
+  final Map<String, dynamic>? existing;
+  const EditWatchSheet({super.key, this.existing});
+  @override State<EditWatchSheet> createState() => _EditWatchSheetState();
+}
+class _EditWatchSheetState extends State<EditWatchSheet> {
+  final _title = TextEditingController();
+  final _seasons = TextEditingController();
+  final _episodes = TextEditingController();
+  final _notes = TextEditingController();
+  String _type = 'series'; String _status = 'watching';
+  int _curS = 0; int _curE = 0; double _rating = 0;
+  @override void initState() {
+    super.initState();
+    final e = widget.existing;
+    if (e != null) {
+      _title.text = e['title'] as String; _type = e['item_type'] as String; _status = e['status'] as String;
+      _curS = (e['current_season'] as int?) ?? 0; _curE = (e['current_episode'] as int?) ?? 0;
+      final ts = e['total_seasons'] as int?; if (ts != null) _seasons.text = '$ts';
+      final te = e['total_episodes'] as int?; if (te != null) _episodes.text = '$te';
+      final r = e['rating'] as num?; if (r != null) _rating = r.toDouble();
+      _notes.text = (e['notes'] as String?) ?? '';
+    }
+  }
+  @override void dispose() { _title.dispose(); _seasons.dispose(); _episodes.dispose(); _notes.dispose(); super.dispose(); }
+  Future<void> _save() async {
+    if (_title.text.trim().isEmpty) return;
+    final map = {
+      'title': _title.text.trim(), 'item_type': _type, 'status': _status,
+      'current_season': _curS, 'current_episode': _curE,
+      'total_seasons': int.tryParse(_seasons.text.trim()),
+      'total_episodes': int.tryParse(_episodes.text.trim()),
+      'rating': _rating == 0 ? null : _rating,
+      'notes': _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+      'updated_at': fmtDate(DateTime.now()),
+      if (widget.existing == null) 'created_at': fmtDate(DateTime.now()),
+    };
+    if (widget.existing == null) await DB.insertWatch(map);
+    else await DB.updateWatch(widget.existing!['id'] as int, map);
+    if (mounted) Navigator.of(context).pop(true);
+  }
+  Future<void> _delete() async {
+    if (widget.existing == null) return;
+    await DB.deleteWatch(widget.existing!['id'] as int);
+    if (mounted) Navigator.of(context).pop(true);
+  }
+  @override Widget build(BuildContext c) {
+    final pad = MediaQuery.of(c).viewInsets.bottom;
+    return Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + pad), child: SingleChildScrollView(child: Column(
+      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(widget.existing == null ? 'Add to Watchlist' : 'Edit Item', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        TextField(controller: _title, autofocus: widget.existing == null,
+          decoration: const InputDecoration(labelText: 'Title', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        const Text('Type', style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, children: [
+          ChoiceChip(label: const Text('Movie'), selected: _type == 'movie', onSelected: (_) => setState(() => _type = 'movie')),
+          ChoiceChip(label: const Text('Web Series'), selected: _type == 'series', onSelected: (_) => setState(() => _type = 'series')),
+          ChoiceChip(label: const Text('Anime'), selected: _type == 'anime', onSelected: (_) => setState(() => _type = 'anime')),
+        ]),
+        const SizedBox(height: 12),
+        const Text('Status', style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, children: [
+          ChoiceChip(label: const Text('Upcoming'), selected: _status == 'upcoming', onSelected: (_) => setState(() => _status = 'upcoming')),
+          ChoiceChip(label: const Text('Watching'), selected: _status == 'watching', onSelected: (_) => setState(() => _status = 'watching')),
+          ChoiceChip(label: const Text('Completed'), selected: _status == 'completed', onSelected: (_) => setState(() => _status = 'completed')),
+          ChoiceChip(label: const Text('Dropped'), selected: _status == 'dropped', onSelected: (_) => setState(() => _status = 'dropped')),
+        ]),
+        if (_type != 'movie') ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: TextField(controller: _seasons, keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Total seasons', border: OutlineInputBorder()))),
+            const SizedBox(width: 8),
+            Expanded(child: TextField(controller: _episodes, keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Total episodes', border: OutlineInputBorder()))),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            const Text('S: '),
+            IconButton(icon: const Icon(Icons.remove), onPressed: () => setState(() => _curS = (_curS - 1).clamp(0, 999))),
+            Text('$_curS'),
+            IconButton(icon: const Icon(Icons.add), onPressed: () => setState(() => _curS++)),
+            const SizedBox(width: 12),
+            const Text('E: '),
+            IconButton(icon: const Icon(Icons.remove), onPressed: () => setState(() => _curE = (_curE - 1).clamp(0, 9999))),
+            Text('$_curE'),
+            IconButton(icon: const Icon(Icons.add), onPressed: () => setState(() => _curE++)),
+          ]),
+        ],
+        Row(children: [
+          const Text('Rating: '),
+          Expanded(child: Slider(value: _rating, min: 0, max: 10, divisions: 20,
+            label: _rating == 0 ? 'Not rated' : _rating.toStringAsFixed(1),
+            onChanged: (v) => setState(() => _rating = v))),
+          Text(_rating == 0 ? '-' : _rating.toStringAsFixed(1)),
+        ]),
+        TextField(controller: _notes, maxLines: 2,
+          decoration: const InputDecoration(labelText: 'Notes (optional)', border: OutlineInputBorder())),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: _save, child: Text(widget.existing == null ? 'Add' : 'Update')),
+        if (widget.existing != null) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: _delete, child: const Text('Delete', style: TextStyle(color: Colors.red))),
+        ],
+        const SizedBox(height: 8),
+      ])));
+  }
+}
+
+// ============================================================
+// CREDENTIALS
+// ============================================================
+class CredsPage extends StatefulWidget {
+  const CredsPage({super.key});
+  @override State<CredsPage> createState() => _CredsPageState();
+}
+class _CredsPageState extends State<CredsPage> {
+  List<Map<String, dynamic>> _creds = []; bool _loading = true;
+  final Set<int> _visible = {};
+  @override void initState() { super.initState(); _load(); }
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final r = await DB.allCreds();
+    setState(() { _creds = r; _loading = false; });
+  }
+  Future<void> _add() async {
+    final created = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => const EditCredSheet());
+    if (created == true) _load();
+  }
+  Future<void> _edit(Map<String, dynamic> c) async {
+    final saved = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => EditCredSheet(existing: c));
+    if (saved == true) _load();
+  }
+  IconData _mediaIcon(String m) {
+    final s = m.toLowerCase();
+    if (s.contains('gmail') || s.contains('mail')) return Icons.email;
+    if (s.contains('insta')) return Icons.camera_alt;
+    if (s.contains('face')) return Icons.facebook;
+    if (s.contains('whats')) return Icons.chat;
+    if (s.contains('tele')) return Icons.send;
+    if (s.contains('twit')) return Icons.alternate_email;
+    if (s.contains('bank')) return Icons.account_balance;
+    if (s.contains('git')) return Icons.code;
+    return Icons.key;
+  }
+  @override Widget build(BuildContext c) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Credentials')),
+      body: Column(children: [
+        Container(width: double.infinity, padding: const EdgeInsets.all(10),
+          color: Colors.amber.withOpacity(0.2),
+          child: const Row(children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 18),
+            SizedBox(width: 8),
+            Expanded(child: Text('Stored locally on this device only. Not encrypted — keep phone locked.',
+              style: TextStyle(fontSize: 12))),
+          ])),
+        Expanded(child: _loading ? const Center(child: CircularProgressIndicator())
+          : _creds.isEmpty
+            ? Center(child: Padding(padding: const EdgeInsets.all(32),
+                child: Text('No credentials saved.\nTap + to add one.',
+                  textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey))))
+            : ListView.builder(padding: const EdgeInsets.only(bottom: 100), itemCount: _creds.length,
+                itemBuilder: (_, i) {
+                  final cr = _creds[i];
+                  final id = cr['id'] as int;
+                  final media = cr['media'] as String;
+                  final account = cr['account_name'] as String?;
+                  final username = cr['username'] as String?;
+                  final password = cr['password'] as String?;
+                  final phone = cr['phone'] as String?;
+                  final link = cr['link'] as String?;
+                  final vis = _visible.contains(id);
+                  return Card(margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    child: ListTile(
+                      leading: Icon(_mediaIcon(media)),
+                      title: Text('$media${account != null && account.isNotEmpty ? " · $account" : ""}',
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        if (username != null && username.isNotEmpty) Text('👤 $username', style: const TextStyle(fontSize: 12)),
+                        if (phone != null && phone.isNotEmpty) Text('📞 $phone', style: const TextStyle(fontSize: 12)),
+                        if (password != null && password.isNotEmpty)
+                          Row(children: [
+                            Text('🔑 ${vis ? password : "•" * password.length}',
+                              style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
+                            IconButton(iconSize: 16, padding: EdgeInsets.zero, constraints: const BoxConstraints(),
+                              icon: Icon(vis ? Icons.visibility_off : Icons.visibility),
+                              onPressed: () => setState(() => vis ? _visible.remove(id) : _visible.add(id))),
+                          ]),
+                        if (link != null && link.isNotEmpty)
+                          Text('🔗 $link', style: const TextStyle(fontSize: 12, color: Colors.blue)),
+                      ]),
+                      trailing: const Icon(Icons.edit_outlined, size: 18),
+                      onTap: () => _edit(cr),
+                    ));
+                })),
+      ]),
+      floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
+    );
+  }
+}
+
+class EditCredSheet extends StatefulWidget {
+  final Map<String, dynamic>? existing;
+  const EditCredSheet({super.key, this.existing});
+  @override State<EditCredSheet> createState() => _EditCredSheetState();
+}
+class _EditCredSheetState extends State<EditCredSheet> {
+  final _media = TextEditingController();
+  final _account = TextEditingController();
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+  final _phone = TextEditingController();
+  final _link = TextEditingController();
+  final _notes = TextEditingController();
+  bool _showPw = false;
+  @override void initState() {
+    super.initState();
+    final e = widget.existing;
+    if (e != null) {
+      _media.text = e['media'] as String;
+      _account.text = (e['account_name'] as String?) ?? '';
+      _username.text = (e['username'] as String?) ?? '';
+      _password.text = (e['password'] as String?) ?? '';
+      _phone.text = (e['phone'] as String?) ?? '';
+      _link.text = (e['link'] as String?) ?? '';
+      _notes.text = (e['notes'] as String?) ?? '';
+    }
+  }
+  @override void dispose() {
+    _media.dispose(); _account.dispose(); _username.dispose(); _password.dispose();
+    _phone.dispose(); _link.dispose(); _notes.dispose(); super.dispose();
+  }
+  Future<void> _save() async {
+    if (_media.text.trim().isEmpty) return;
+    final map = {
+      'media': _media.text.trim(),
+      'account_name': _account.text.trim().isEmpty ? null : _account.text.trim(),
+      'username': _username.text.trim().isEmpty ? null : _username.text.trim(),
+      'password': _password.text.trim().isEmpty ? null : _password.text.trim(),
+      'phone': _phone.text.trim().isEmpty ? null : _phone.text.trim(),
+      'link': _link.text.trim().isEmpty ? null : _link.text.trim(),
+      'notes': _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+      if (widget.existing == null) 'created_at': fmtDate(DateTime.now()),
+    };
+    if (widget.existing == null) await DB.insertCred(map);
+    else await DB.updateCred(widget.existing!['id'] as int, map);
+    if (mounted) Navigator.of(context).pop(true);
+  }
+  Future<void> _delete() async {
+    if (widget.existing == null) return;
+    await DB.deleteCred(widget.existing!['id'] as int);
+    if (mounted) Navigator.of(context).pop(true);
+  }
+  @override Widget build(BuildContext c) {
+    final pad = MediaQuery.of(c).viewInsets.bottom;
+    return Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + pad), child: SingleChildScrollView(child: Column(
+      mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(widget.existing == null ? 'Add Credential' : 'Edit Credential', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        TextField(controller: _media, autofocus: widget.existing == null,
+          decoration: const InputDecoration(labelText: 'Media / Platform (Gmail, Instagram...)', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        TextField(controller: _account,
+          decoration: const InputDecoration(labelText: 'Account name (Personal, Work...)', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        TextField(controller: _username,
+          decoration: const InputDecoration(labelText: 'Username / Email', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        TextField(controller: _password, obscureText: !_showPw,
+          decoration: InputDecoration(labelText: 'Password', border: const OutlineInputBorder(),
+            suffixIcon: IconButton(icon: Icon(_showPw ? Icons.visibility_off : Icons.visibility),
+              onPressed: () => setState(() => _showPw = !_showPw)))),
+        const SizedBox(height: 12),
+        TextField(controller: _phone, keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(labelText: 'Phone number (login with number)', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        TextField(controller: _link, keyboardType: TextInputType.url,
+          decoration: const InputDecoration(labelText: 'Login link (optional)', border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        TextField(controller: _notes, maxLines: 2,
+          decoration: const InputDecoration(labelText: 'Notes (optional)', border: OutlineInputBorder())),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: _save, child: Text(widget.existing == null ? 'Save' : 'Update')),
+        if (widget.existing != null) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: _delete, child: const Text('Delete', style: TextStyle(color: Colors.red))),
+        ],
+        const SizedBox(height: 8),
+      ])));
+  }
+}
+
