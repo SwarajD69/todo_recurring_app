@@ -5,17 +5,17 @@ import 'package:intl/intl.dart';
 
 void main() => runApp(const TodoApp());
 
+String fmtDate(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
 class TodoApp extends StatelessWidget {
   const TodoApp({super.key});
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Recurring Todo',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: const HomePage(),
-    );
-  }
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'Recurring Todo',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+        home: const HomePage(),
+      );
 }
 
 // ---------------- Model ----------------
@@ -23,17 +23,19 @@ class Todo {
   final int? id;
   final String title;
   final String? description;
-  final String date;         // yyyy-MM-dd (start date)
-  final String recurrence;   // 'once' | 'daily' | 'weekly'
-  final int? weekday;        // 1..7 for weekly
+  final String date;        // start yyyy-MM-dd
+  final String? endDate;    // optional stop
+  final String recurrence;  // 'once' | 'daily' | 'weekly'
+  final List<int> weekdays; // 1..7 (Mon..Sun)
 
   Todo({
     this.id,
     required this.title,
     this.description,
     required this.date,
+    this.endDate,
     required this.recurrence,
-    this.weekday,
+    this.weekdays = const [],
   });
 
   Map<String, dynamic> toMap() => {
@@ -41,99 +43,172 @@ class Todo {
         'title': title,
         'description': description,
         'date': date,
+        'end_date': endDate,
         'recurrence': recurrence,
-        'weekday': weekday,
+        'weekdays': weekdays.isEmpty ? null : weekdays.join(','),
       };
 
-  factory Todo.fromMap(Map<String, dynamic> m) => Todo(
-        id: m['id'] as int?,
-        title: m['title'] as String,
-        description: m['description'] as String?,
-        date: m['date'] as String,
-        recurrence: m['recurrence'] as String,
-        weekday: m['weekday'] as int?,
-      );
+  factory Todo.fromMap(Map<String, dynamic> m) {
+    final wdStr = m['weekdays'] as String?;
+    return Todo(
+      id: m['id'] as int?,
+      title: m['title'] as String,
+      description: m['description'] as String?,
+      date: m['date'] as String,
+      endDate: m['end_date'] as String?,
+      recurrence: m['recurrence'] as String,
+      weekdays: (wdStr == null || wdStr.isEmpty)
+          ? const []
+          : wdStr.split(',').map(int.parse).toList(),
+    );
+  }
 }
 
-// ---------------- Database ----------------
+class DayTask {
+  final Todo todo;
+  final bool done;
+  final bool skipped;
+  DayTask(this.todo, {this.done = false, this.skipped = false});
+}
+
+// ---------------- DB ----------------
 class DB {
   static Database? _db;
+
   static Future<Database> get db async {
     if (_db != null) return _db!;
     final path = p.join(await getDatabasesPath(), 'todo.db');
     _db = await openDatabase(
       path,
-      version: 1,
-      onCreate: (db, v) async {
-        await db.execute('''
-          CREATE TABLE todos(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            description TEXT,
-            date TEXT NOT NULL,
-            recurrence TEXT NOT NULL,
-            weekday INTEGER
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE completions(
-            todo_id INTEGER NOT NULL,
-            date TEXT NOT NULL,
-            PRIMARY KEY (todo_id, date)
-          )
-        ''');
+      version: 2,
+      onCreate: (db, v) async => _createAll(db),
+      onUpgrade: (db, oldV, newV) async {
+        if (oldV < 2) {
+          await db.execute('ALTER TABLE todos ADD COLUMN end_date TEXT');
+          await db.execute('ALTER TABLE todos ADD COLUMN weekdays TEXT');
+          try {
+            await db.execute(
+                "UPDATE todos SET weekdays = CAST(weekday AS TEXT) WHERE recurrence = 'weekly' AND weekday IS NOT NULL");
+          } catch (_) {}
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS skips(
+              todo_id INTEGER NOT NULL,
+              date TEXT NOT NULL,
+              PRIMARY KEY (todo_id, date)
+            )
+          ''');
+        }
       },
     );
     return _db!;
   }
 
-  static Future<int> insert(Todo t) async {
-    final d = await DB.db;
-    return d.insert('todos', t.toMap());
+  static Future<void> _createAll(Database db) async {
+    await db.execute('''
+      CREATE TABLE todos(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        description TEXT,
+        date TEXT NOT NULL,
+        end_date TEXT,
+        recurrence TEXT NOT NULL,
+        weekdays TEXT
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE completions(
+        todo_id INTEGER NOT NULL,
+        date TEXT NOT NULL,
+        PRIMARY KEY (todo_id, date)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE skips(
+        todo_id INTEGER NOT NULL,
+        date TEXT NOT NULL,
+        PRIMARY KEY (todo_id, date)
+      )
+    ''');
   }
+
+  static Future<int> insert(Todo t) async =>
+      (await db).insert('todos', t.toMap());
+
+  static Future<void> update(Todo t) async =>
+      (await db).update('todos', t.toMap(), where: 'id = ?', whereArgs: [t.id]);
 
   static Future<void> delete(int id) async {
-    final d = await DB.db;
+    final d = await db;
     await d.delete('todos', where: 'id = ?', whereArgs: [id]);
     await d.delete('completions', where: 'todo_id = ?', whereArgs: [id]);
+    await d.delete('skips', where: 'todo_id = ?', whereArgs: [id]);
   }
 
-  static Future<List<Todo>> forDate(DateTime day) async {
-    final d = await DB.db;
-    final dateStr = DateFormat('yyyy-MM-dd').format(day);
+  static Future<List<DayTask>> forDate(DateTime day) async {
+    final d = await db;
+    final ds = fmtDate(day);
     final wd = day.weekday;
     final rows = await d.rawQuery('''
-      SELECT * FROM todos
-      WHERE (recurrence = 'once'  AND date = ?)
-         OR (recurrence = 'daily' AND date <= ?)
-         OR (recurrence = 'weekly' AND weekday = ? AND date <= ?)
+      SELECT t.* FROM todos t
+      WHERE (t.end_date IS NULL OR ? <= t.end_date)
+        AND (
+          (t.recurrence = 'once'   AND t.date = ?)
+          OR (t.recurrence = 'daily'  AND t.date <= ?)
+          OR (t.recurrence = 'weekly' AND t.date <= ?
+              AND instr(',' || COALESCE(t.weekdays,'') || ',', ',' || ? || ',') > 0)
+        )
+      UNION
+      SELECT t.* FROM todos t
+      JOIN completions c ON c.todo_id = t.id AND c.date = ?
+      UNION
+      SELECT t.* FROM todos t
+      JOIN skips s ON s.todo_id = t.id AND s.date = ?
       ORDER BY id DESC
-    ''', [dateStr, dateStr, wd, dateStr]);
-    return rows.map(Todo.fromMap).toList();
+    ''', [ds, ds, ds, ds, '$wd', ds, ds]);
+
+    final done = (await d.query('completions',
+            columns: ['todo_id'], where: 'date = ?', whereArgs: [ds]))
+        .map((r) => r['todo_id'] as int)
+        .toSet();
+    final skip = (await d.query('skips',
+            columns: ['todo_id'], where: 'date = ?', whereArgs: [ds]))
+        .map((r) => r['todo_id'] as int)
+        .toSet();
+
+    return rows
+        .map((r) => Todo.fromMap(r))
+        .map((t) => DayTask(t, done: done.contains(t.id), skipped: skip.contains(t.id)))
+        .toList();
   }
 
-  static Future<Set<int>> completedIds(DateTime day) async {
-    final d = await DB.db;
-    final dateStr = DateFormat('yyyy-MM-dd').format(day);
-    final rows = await d.query('completions',
-        columns: ['todo_id'], where: 'date = ?', whereArgs: [dateStr]);
-    return rows.map((r) => r['todo_id'] as int).toSet();
-  }
-
-  static Future<void> toggleComplete(int todoId, DateTime day, bool done) async {
-    final d = await DB.db;
-    final dateStr = DateFormat('yyyy-MM-dd').format(day);
+  static Future<void> toggleDone(int id, DateTime day, bool done) async {
+    final d = await db;
+    final ds = fmtDate(day);
     if (done) {
-      await d.insert('completions', {'todo_id': todoId, 'date': dateStr},
+      await d.insert('completions', {'todo_id': id, 'date': ds},
           conflictAlgorithm: ConflictAlgorithm.replace);
     } else {
       await d.delete('completions',
-          where: 'todo_id = ? AND date = ?', whereArgs: [todoId, dateStr]);
+          where: 'todo_id = ? AND date = ?', whereArgs: [id, ds]);
+    }
+  }
+
+  static Future<void> toggleSkip(int id, DateTime day, bool skip) async {
+    final d = await db;
+    final ds = fmtDate(day);
+    if (skip) {
+      await d.insert('skips', {'todo_id': id, 'date': ds},
+          conflictAlgorithm: ConflictAlgorithm.replace);
+      await d.delete('completions',
+          where: 'todo_id = ? AND date = ?', whereArgs: [id, ds]);
+    } else {
+      await d.delete('skips',
+          where: 'todo_id = ? AND date = ?', whereArgs: [id, ds]);
     }
   }
 }
 
-// ---------------- Home Page ----------------
+// ---------------- Home ----------------
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
   @override
@@ -141,9 +216,8 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  DateTime _selected = DateTime.now();
-  List<Todo> _todos = [];
-  Set<int> _completed = {};
+  DateTime _sel = DateTime.now();
+  List<DayTask> _tasks = [];
   bool _loading = true;
 
   @override
@@ -154,60 +228,108 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final todos = await DB.forDate(_selected);
-    final done = await DB.completedIds(_selected);
+    final list = await DB.forDate(_sel);
     setState(() {
-      _todos = todos;
-      _completed = done;
+      _tasks = list;
       _loading = false;
     });
   }
 
+  void _shift(int d) {
+    setState(() => _sel = _sel.add(Duration(days: d)));
+    _load();
+  }
+
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selected,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null) {
-      setState(() => _selected = picked);
+    final p = await showDatePicker(
+        context: context,
+        initialDate: _sel,
+        firstDate: DateTime(2020),
+        lastDate: DateTime(2100));
+    if (p != null) {
+      setState(() => _sel = p);
       _load();
     }
   }
 
-  void _shiftDay(int delta) {
-    setState(() => _selected = _selected.add(Duration(days: delta)));
-    _load();
-  }
-
-  Future<void> _toggle(Todo t) async {
-    final wasDone = _completed.contains(t.id);
-    await DB.toggleComplete(t.id!, _selected, !wasDone);
-    await _load();
-  }
-
-  Future<void> _delete(Todo t) async {
-    await DB.delete(t.id!);
-    await _load();
-  }
-
-  Future<void> _openAddSheet() async {
-    final created = await showModalBottomSheet<bool>(
+  Future<void> _openSheet({Todo? existing}) async {
+    final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => AddTodoSheet(initialDate: _selected),
+      builder: (_) => AddTodoSheet(initialDate: _sel, existing: existing),
     );
-    if (created == true) _load();
+    if (saved == true) _load();
+  }
+
+  Future<void> _confirmDelete(Todo t) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Delete this task?'),
+        content: Text(
+            'This will remove "${t.title}" and all its history permanently.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await DB.delete(t.id!);
+      _load();
+    }
+  }
+
+  Future<void> _openMenu(DayTask dt) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit),
+              title: const Text('Edit series'),
+              onTap: () => Navigator.pop(context, 'edit'),
+            ),
+            ListTile(
+              leading: Icon(dt.skipped
+                  ? Icons.undo
+                  : Icons.event_busy_outlined),
+              title: Text(dt.skipped ? 'Unskip this day' : 'Skip this day'),
+              onTap: () => Navigator.pop(context, 'skip'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: Colors.red),
+              title: const Text('Delete series',
+                  style: TextStyle(color: Colors.red)),
+              onTap: () => Navigator.pop(context, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == 'edit') await _openSheet(existing: dt.todo);
+    if (action == 'skip') {
+      await DB.toggleSkip(dt.todo.id!, _sel, !dt.skipped);
+      _load();
+    }
+    if (action == 'delete') await _confirmDelete(dt.todo);
   }
 
   String _subtitle(Todo t) {
+    const names = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    final end = t.endDate != null ? ' · until ${t.endDate}' : '';
     switch (t.recurrence) {
       case 'daily':
-        return 'Daily · from ${t.date}';
+        return 'Every day · from ${t.date}$end';
       case 'weekly':
-        const names = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-        return 'Weekly · every ${names[t.weekday ?? 0]}';
+        final days = t.weekdays.map((d) => names[d]).join(', ');
+        return 'Weekly: $days · from ${t.date}$end';
       default:
         return 'One-time · ${t.date}';
     }
@@ -215,33 +337,32 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final dateLabel = DateFormat('EEEE, d MMM yyyy').format(_selected);
+    final label = DateFormat('EEEE, d MMM yyyy').format(_sel);
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Tasks'),
         actions: [
-          IconButton(icon: const Icon(Icons.calendar_month), onPressed: _pickDate),
+          IconButton(
+              icon: const Icon(Icons.calendar_month), onPressed: _pickDate)
         ],
       ),
       body: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             child: Row(
               children: [
                 IconButton(
                     icon: const Icon(Icons.chevron_left),
-                    onPressed: () => _shiftDay(-1)),
+                    onPressed: () => _shift(-1)),
                 Expanded(
-                  child: Center(
-                    child: Text(dateLabel,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 16)),
-                  ),
-                ),
+                    child: Center(
+                        child: Text(label,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 16)))),
                 IconButton(
                     icon: const Icon(Icons.chevron_right),
-                    onPressed: () => _shiftDay(1)),
+                    onPressed: () => _shift(1)),
               ],
             ),
           ),
@@ -249,93 +370,161 @@ class _HomePageState extends State<HomePage> {
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
-                : _todos.isEmpty
+                : _tasks.isEmpty
                     ? const Center(
-                        child: Text('No tasks for this day.\nTap + to add one.',
-                            textAlign: TextAlign.center))
+                        child: Padding(
+                            padding: EdgeInsets.all(32),
+                            child: Text(
+                                'No tasks for this day.\nTap + to add one.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.grey))))
                     : ListView.separated(
-                        itemCount: _todos.length,
+                        itemCount: _tasks.length,
                         separatorBuilder: (_, __) => const Divider(height: 1),
                         itemBuilder: (_, i) {
-                          final t = _todos[i];
-                          final done = _completed.contains(t.id);
+                          final dt = _tasks[i];
+                          final t = dt.todo;
+                          final strike = dt.done || dt.skipped;
                           return ListTile(
                             leading: Checkbox(
-                              value: done,
-                              onChanged: (_) => _toggle(t),
+                              value: dt.done,
+                              onChanged: dt.skipped
+                                  ? null
+                                  : (v) async {
+                                      await DB.toggleDone(t.id!, _sel, v!);
+                                      _load();
+                                    },
                             ),
                             title: Text(
                               t.title,
                               style: TextStyle(
-                                  decoration:
-                                      done ? TextDecoration.lineThrough : null),
+                                decoration: strike
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                                color: dt.skipped
+                                    ? Colors.orange
+                                    : (dt.done ? Colors.grey : null),
+                              ),
                             ),
-                            subtitle: Text(_subtitle(t)),
+                            subtitle: Text(
+                              dt.skipped
+                                  ? 'Skipped this day · ' + _subtitle(t)
+                                  : _subtitle(t),
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: dt.skipped ? Colors.orange : null),
+                            ),
                             trailing: IconButton(
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () => _delete(t),
+                              icon: const Icon(Icons.more_vert),
+                              onPressed: () => _openMenu(dt),
                             ),
+                            onLongPress: () => _openMenu(dt),
                           );
                         },
                       ),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _openAddSheet,
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton:
+          FloatingActionButton(onPressed: () => _openSheet(), child: const Icon(Icons.add)),
     );
   }
 }
 
-// ---------------- Add Task Bottom Sheet ----------------
+// ---------------- Add / Edit sheet ----------------
 class AddTodoSheet extends StatefulWidget {
   final DateTime initialDate;
-  const AddTodoSheet({super.key, required this.initialDate});
+  final Todo? existing;
+  const AddTodoSheet({super.key, required this.initialDate, this.existing});
   @override
   State<AddTodoSheet> createState() => _AddTodoSheetState();
 }
 
 class _AddTodoSheetState extends State<AddTodoSheet> {
-  final _titleCtrl = TextEditingController();
-  final _descCtrl = TextEditingController();
-  late DateTime _startDate = widget.initialDate;
+  final _title = TextEditingController();
+  final _desc = TextEditingController();
+  late DateTime _start;
+  DateTime? _end;
   String _recurrence = 'once';
-  int _weekday = DateTime.now().weekday;
+  Set<int> _weekdays = {DateTime.now().weekday};
   bool _saving = false;
+
+  static const _dayLabels = ['', 'M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    if (e != null) {
+      _title.text = e.title;
+      _desc.text = e.description ?? '';
+      _start = DateTime.parse(e.date);
+      _end = e.endDate != null ? DateTime.parse(e.endDate!) : null;
+      _recurrence = e.recurrence;
+      _weekdays = e.weekdays.toSet();
+      if (_weekdays.isEmpty && e.recurrence == 'weekly') {
+        _weekdays = {DateTime.now().weekday};
+      }
+    } else {
+      _start = widget.initialDate;
+    }
+  }
 
   @override
   void dispose() {
-    _titleCtrl.dispose();
-    _descCtrl.dispose();
+    _title.dispose();
+    _desc.dispose();
     super.dispose();
   }
 
   Future<void> _pickStart() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _startDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null) setState(() => _startDate = picked);
+    final p = await showDatePicker(
+        context: context,
+        initialDate: _start,
+        firstDate: DateTime(2020),
+        lastDate: DateTime(2100));
+    if (p != null) setState(() => _start = p);
+  }
+
+  Future<void> _pickEnd() async {
+    final p = await showDatePicker(
+        context: context,
+        initialDate: _end ?? _start.add(const Duration(days: 90)),
+        firstDate: _start,
+        lastDate: DateTime(2100));
+    if (p != null) setState(() => _end = p);
   }
 
   Future<void> _save() async {
-    final title = _titleCtrl.text.trim();
+    final title = _title.text.trim();
     if (title.isEmpty) return;
+    if (_recurrence == 'weekly' && _weekdays.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Pick at least one weekday')));
+      return;
+    }
     setState(() => _saving = true);
-    await DB.insert(Todo(
+    final todo = Todo(
+      id: widget.existing?.id,
       title: title,
-      description:
-          _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
-      date: DateFormat('yyyy-MM-dd').format(_startDate),
+      description: _desc.text.trim().isEmpty ? null : _desc.text.trim(),
+      date: fmtDate(_start),
+      endDate: _end != null ? fmtDate(_end!) : null,
       recurrence: _recurrence,
-      weekday: _recurrence == 'weekly' ? _weekday : null,
-    ));
+      weekdays: _recurrence == 'weekly'
+          ? (_weekdays.toList()..sort())
+          : const [],
+    );
+    if (widget.existing == null) {
+      await DB.insert(todo);
+    } else {
+      await DB.update(todo);
+    }
     if (mounted) Navigator.of(context).pop(true);
   }
+
+  void _presetWeekdays(Set<int> days) =>
+      setState(() => _weekdays = {...days});
 
   @override
   Widget build(BuildContext context) {
@@ -347,39 +536,42 @@ class _AddTodoSheetState extends State<AddTodoSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('New Task',
-                style:
-                    TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Text(widget.existing == null ? 'New Task' : 'Edit Task',
+                style: const TextStyle(
+                    fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
             TextField(
-              controller: _titleCtrl,
-              autofocus: true,
+              controller: _title,
+              autofocus: widget.existing == null,
               decoration: const InputDecoration(
-                  labelText: 'Title (e.g. Math exam)',
-                  border: OutlineInputBorder()),
+                  labelText: 'Title', border: OutlineInputBorder()),
             ),
             const SizedBox(height: 12),
             TextField(
-              controller: _descCtrl,
+              controller: _desc,
               decoration: const InputDecoration(
                   labelText: 'Description (optional)',
                   border: OutlineInputBorder()),
             ),
             const SizedBox(height: 12),
+            _dateRow('Start date', _start, _pickStart),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
-                    child: Text(
-                        'Start date: ${DateFormat('yyyy-MM-dd').format(_startDate)}')),
-                TextButton.icon(
-                  onPressed: _pickStart,
-                  icon: const Icon(Icons.event),
-                  label: const Text('Pick'),
-                ),
+                    child: Text(_end == null
+                        ? 'End date: never'
+                        : 'End date: ${fmtDate(_end!)}')),
+                TextButton(onPressed: _pickEnd, child: const Text('Pick')),
+                if (_end != null)
+                  IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () => setState(() => _end = null)),
               ],
             ),
             const SizedBox(height: 8),
-            const Text('Repeat'),
+            const Text('Repeat', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
             Wrap(
               spacing: 8,
               children: [
@@ -401,22 +593,41 @@ class _AddTodoSheetState extends State<AddTodoSheet> {
               ],
             ),
             if (_recurrence == 'weekly') ...[
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                value: _weekday,
-                decoration: const InputDecoration(
-                    labelText: 'Day of week',
-                    border: OutlineInputBorder()),
-                items: const [
-                  DropdownMenuItem(value: 1, child: Text('Monday')),
-                  DropdownMenuItem(value: 2, child: Text('Tuesday')),
-                  DropdownMenuItem(value: 3, child: Text('Wednesday')),
-                  DropdownMenuItem(value: 4, child: Text('Thursday')),
-                  DropdownMenuItem(value: 5, child: Text('Friday')),
-                  DropdownMenuItem(value: 6, child: Text('Saturday')),
-                  DropdownMenuItem(value: 7, child: Text('Sunday')),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (var d = 1; d <= 7; d++)
+                    FilterChip(
+                      label: Text(_dayLabels[d]),
+                      selected: _weekdays.contains(d),
+                      onSelected: (sel) => setState(() {
+                        if (sel) {
+                          _weekdays.add(d);
+                        } else {
+                          _weekdays.remove(d);
+                        }
+                      }),
+                    ),
                 ],
-                onChanged: (v) => setState(() => _weekday = v ?? 1),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                children: [
+                  ActionChip(
+                      label: const Text('Mon–Fri'),
+                      onPressed: () => _presetWeekdays({1, 2, 3, 4, 5})),
+                  ActionChip(
+                      label: const Text('Mon–Sat'),
+                      onPressed: () => _presetWeekdays({1, 2, 3, 4, 5, 6})),
+                  ActionChip(
+                      label: const Text('Every day'),
+                      onPressed: () => _presetWeekdays({1, 2, 3, 4, 5, 6, 7})),
+                  ActionChip(
+                      label: const Text('Weekend'),
+                      onPressed: () => _presetWeekdays({6, 7})),
+                ],
               ),
             ],
             const SizedBox(height: 16),
@@ -427,7 +638,7 @@ class _AddTodoSheetState extends State<AddTodoSheet> {
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Save task'),
+                  : Text(widget.existing == null ? 'Save task' : 'Update task'),
             ),
             const SizedBox(height: 8),
           ],
@@ -435,4 +646,14 @@ class _AddTodoSheetState extends State<AddTodoSheet> {
       ),
     );
   }
+
+  Widget _dateRow(String label, DateTime value, VoidCallback onPick) => Row(
+        children: [
+          Expanded(child: Text('$label: ${fmtDate(value)}')),
+          TextButton.icon(
+              onPressed: onPick,
+              icon: const Icon(Icons.event),
+              label: const Text('Pick')),
+        ],
+      );
 }
