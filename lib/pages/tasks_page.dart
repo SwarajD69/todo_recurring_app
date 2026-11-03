@@ -82,7 +82,7 @@ class TasksPageState extends State<TasksPage> {
     final a = await showModalBottomSheet<String>(context: context, builder: (_) => SafeArea(child: Column(
       mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: const Icon(Icons.edit), title: const Text('Edit series'), onTap: () => Navigator.pop(context, 'edit')),
-        ListTile(leading: Icon(dt.overridden ? Icons.restart_alt : Icons.tune),
+        if (!dt.carriedOver) ListTile(leading: Icon(dt.overridden ? Icons.restart_alt : Icons.tune),
           title: Text(dt.overridden ? 'Reset to series default' : 'Override this day'),
           onTap: () => Navigator.pop(context, 'override')),
         ListTile(leading: Icon(dt.skipped ? Icons.undo : Icons.event_busy_outlined),
