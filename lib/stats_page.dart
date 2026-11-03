@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'main.dart';
+import 'db.dart';
+import 'models.dart';
 import 'usage_helper.dart';
 
 class StatsPage extends StatefulWidget {
