@@ -166,11 +166,19 @@ class DB {
     final done = (await d.query('completions', columns: ['todo_id'], where: 'date = ?', whereArgs: [ds])).map((r) => r['todo_id'] as int).toSet();
     final skip = (await d.query('skips', columns: ['todo_id'], where: 'date = ?', whereArgs: [ds])).map((r) => r['todo_id'] as int).toSet();
     final ov = {for (var r in await d.query('overrides', where: 'date = ?', whereArgs: [ds])) r['todo_id'] as int: r};
-    return rows.map((r) {
+    final normal = rows.map((r) {
       final t = Todo.fromMap(r); final o = ov[t.id];
       return DayTask(t, done: done.contains(t.id), skipped: skip.contains(t.id),
         ovTitle: o?['title'] as String?, ovDesc: o?['description'] as String?, ovTime: o?['due_time'] as String?);
     }).toList();
+    final now = DateTime.now();
+    final todayOnly = DateTime(now.year, now.month, now.day);
+    final dayOnly = DateTime(day.year, day.month, day.day);
+    final carryovers = <DayTask>[];
+    if (!dayOnly.isAfter(todayOnly)) {
+      carryovers.addAll(await _carryOvers(day));
+    }
+    return [...carryovers, ...normal];
   }
   static Future<void> toggleDone(int id, DateTime day, bool done) async {
     final d = await db; final ds = fmtDate(day);
@@ -203,6 +211,67 @@ class DB {
       if (n > 0) out[e.key] = n;
     }
     return out;
+  }
+
+  static DateTime? _latestMissedDate(Todo task, DateTime day) {
+    final dayOnly = DateTime(day.year, day.month, day.day);
+    if (task.recurrence == 'once') {
+      final d = DateTime.parse(task.date);
+      return d.isBefore(dayOnly) ? d : null;
+    }
+    if (task.recurrence == 'daily') {
+      var candidate = dayOnly.subtract(const Duration(days: 1));
+      final start = DateTime.parse(task.date);
+      if (task.endDate != null) {
+        final end = DateTime.parse(task.endDate!);
+        if (candidate.isAfter(end)) candidate = end;
+      }
+      if (candidate.isBefore(start)) return null;
+      return candidate;
+    }
+    if (task.recurrence == 'weekly') {
+      var candidate = dayOnly.subtract(const Duration(days: 1));
+      final start = DateTime.parse(task.date);
+      final end = task.endDate != null ? DateTime.parse(task.endDate!) : null;
+      for (var i = 0; i < 14; i++) {
+        if (task.weekdays.contains(candidate.weekday)) {
+          if (candidate.isBefore(start)) return null;
+          if (end != null && candidate.isAfter(end)) {
+            candidate = candidate.subtract(const Duration(days: 1));
+            continue;
+          }
+          return candidate;
+        }
+        candidate = candidate.subtract(const Duration(days: 1));
+      }
+    }
+    return null;
+  }
+
+  static Future<List<DayTask>> _carryOvers(DateTime day) async {
+    final d = await db;
+    final all = await d.query('todos');
+    if (all.isEmpty) return [];
+    final since = fmtDate(DateTime(day.year, day.month, day.day).subtract(const Duration(days: 60)));
+    final compRows = await d.query('completions', where: 'date >= ?', whereArgs: [since]);
+    final skipRows = await d.query('skips', where: 'date >= ?', whereArgs: [since]);
+    final compSet = <String>{};
+    for (final r in compRows) compSet.add("${r['todo_id']}:${r['date']}");
+    final skipSet = <String>{};
+    for (final r in skipRows) skipSet.add("${r['todo_id']}:${r['date']}");
+    final now = DateTime.now();
+    final todayOnly = DateTime(now.year, now.month, now.day);
+    final result = <DayTask>[];
+    for (final row in all) {
+      final t = Todo.fromMap(row);
+      final missed = _latestMissedDate(t, day);
+      if (missed == null) continue;
+      if (todayOnly.difference(missed).inDays > 30) continue;
+      final key = "${t.id}:${fmtDate(missed)}";
+      if (compSet.contains(key) || skipSet.contains(key)) continue;
+      result.add(DayTask(t, carriedOverFrom: missed));
+    }
+    return result;
   }
 
   // ---------- QUOTES ----------

@@ -1,0 +1,590 @@
+import 'dart:math';
+import 'dart:io';
+import 'package:sqflite/sqflite.dart';
+import 'package:path/path.dart' as p;
+import 'package:intl/intl.dart';
+import 'models.dart';
+import 'encryption_helper.dart';
+
+class DB {
+  static Database? _db;
+  static Future<Database> get db async {
+    if (_db != null) return _db!;
+    final path = p.join(await getDatabasesPath(), 'todo.db');
+    _db = await openDatabase(path, version: 10,
+      onCreate: (d, v) => _createAll(d),
+      onUpgrade: (d, oldV, newV) async {
+        if (oldV < 2) {
+          await d.execute('ALTER TABLE todos ADD COLUMN end_date TEXT');
+          await d.execute('ALTER TABLE todos ADD COLUMN weekdays TEXT');
+          try { await d.execute("UPDATE todos SET weekdays = CAST(weekday AS TEXT) WHERE recurrence = 'weekly' AND weekday IS NOT NULL"); } catch (_) {}
+          await d.execute('CREATE TABLE IF NOT EXISTS skips(todo_id INTEGER NOT NULL, date TEXT NOT NULL, PRIMARY KEY(todo_id, date))');
+        }
+        if (oldV < 3) {
+          await d.execute('ALTER TABLE todos ADD COLUMN priority INTEGER DEFAULT 2');
+          await d.execute('ALTER TABLE todos ADD COLUMN sort_order INTEGER DEFAULT 0');
+          await d.execute('ALTER TABLE todos ADD COLUMN due_time TEXT');
+          await d.execute('CREATE TABLE IF NOT EXISTS overrides(todo_id INTEGER NOT NULL, date TEXT NOT NULL, title TEXT NOT NULL, description TEXT, due_time TEXT, PRIMARY KEY(todo_id, date))');
+        }
+        if (oldV < 4) {
+          await d.execute('CREATE TABLE IF NOT EXISTS quotes(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, author TEXT)');
+          await d.execute('CREATE TABLE IF NOT EXISTS quote_history(quote_id INTEGER NOT NULL, shown_date TEXT NOT NULL, PRIMARY KEY(quote_id, shown_date))');
+        }
+        if (oldV < 5) {
+          await d.execute('''CREATE TABLE IF NOT EXISTS notes(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subject TEXT NOT NULL, topic TEXT NOT NULL, subtopic TEXT NOT NULL,
+            file_path TEXT NOT NULL, file_name TEXT NOT NULL, created_at TEXT NOT NULL)''');
+        }
+        if (oldV < 6) {
+          await d.execute('''CREATE TABLE IF NOT EXISTS mocks(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            test_date TEXT NOT NULL, test_name TEXT NOT NULL, test_type TEXT NOT NULL,
+            subject TEXT, topic TEXT,
+            marks_obtained REAL NOT NULL, total_marks REAL NOT NULL,
+            time_minutes INTEGER, notes TEXT, created_at TEXT NOT NULL)''');
+        }
+        if (oldV < 7) {
+          await d.execute('CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, parent_id INTEGER, created_at TEXT NOT NULL)');
+          await d.execute('CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY AUTOINCREMENT, folder_id INTEGER, file_name TEXT NOT NULL, file_path TEXT NOT NULL, created_at TEXT NOT NULL)');
+          try {
+            final oldNotes = await d.query('notes');
+            final cache = <String, int>{};
+            for (final n in oldNotes) {
+              Future<int> getOrMake(String name, int? parentId) async {
+                final key = '${parentId ?? 0}::$name';
+                if (cache.containsKey(key)) return cache[key]!;
+                final rows = await d.query('folders',
+                  where: parentId == null ? 'name = ? AND parent_id IS NULL' : 'name = ? AND parent_id = ?',
+                  whereArgs: parentId == null ? [name] : [name, parentId]);
+                int id;
+                if (rows.isNotEmpty) { id = rows.first['id'] as int; }
+                else { id = await d.insert('folders', {'name': name, 'parent_id': parentId, 'created_at': fmtDate(DateTime.now())}); }
+                cache[key] = id;
+                return id;
+              }
+              final sId = await getOrMake(n['subject'] as String, null);
+              final tId = await getOrMake(n['topic'] as String, sId);
+              final stId = await getOrMake(n['subtopic'] as String, tId);
+              await d.insert('files', {'folder_id': stId, 'file_name': n['file_name'], 'file_path': n['file_path'], 'created_at': n['created_at']});
+            }
+          } catch (_) {}
+        }
+        if (oldV < 8) {
+          await d.execute('CREATE TABLE IF NOT EXISTS exams(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, exam_date TEXT, notes TEXT, created_at TEXT NOT NULL)');
+          await d.execute('CREATE TABLE IF NOT EXISTS exam_stages(id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, stage_date TEXT, fee REAL, updated_at TEXT NOT NULL)');
+          await d.execute('CREATE TABLE IF NOT EXISTS watch_items(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, item_type TEXT NOT NULL, status TEXT NOT NULL, current_season INTEGER DEFAULT 0, current_episode INTEGER DEFAULT 0, total_seasons INTEGER, total_episodes INTEGER, rating REAL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+          await d.execute('CREATE TABLE IF NOT EXISTS credentials(id INTEGER PRIMARY KEY AUTOINCREMENT, media TEXT NOT NULL, account_name TEXT, username TEXT, password TEXT, phone TEXT, link TEXT, notes TEXT, created_at TEXT NOT NULL)');
+        }
+        if (oldV < 9) {
+          await d.execute('CREATE TABLE IF NOT EXISTS daily_log(date TEXT PRIMARY KEY, tasks_shown INTEGER NOT NULL, tasks_done INTEGER NOT NULL, updated_at TEXT NOT NULL)');
+        }
+        if (oldV < 10) {
+          await d.execute('CREATE TABLE IF NOT EXISTS math_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL, total_questions INTEGER NOT NULL, correct INTEGER NOT NULL, total_time_ms INTEGER NOT NULL, avg_time_ms INTEGER NOT NULL, session_date TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT NOT NULL)');
+          try {
+            final creds = await d.query('credentials');
+            for (final cr in creds) {
+              final pw = cr['password'] as String?;
+              if (pw != null && pw.isNotEmpty && !pw.contains(':')) {
+                await d.update('credentials', {'password': EncryptionHelper.encrypt(pw)},
+                  where: 'id = ?', whereArgs: [cr['id']]);
+              }
+            }
+          } catch (_) {}
+        }
+      });
+    return _db!;
+  }
+
+  static Future<void> _createAll(Database d) async {
+    await d.execute('''CREATE TABLE todos(id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL, description TEXT, date TEXT NOT NULL, end_date TEXT,
+      recurrence TEXT NOT NULL, weekdays TEXT, priority INTEGER DEFAULT 2,
+      sort_order INTEGER DEFAULT 0, due_time TEXT)''');
+    await d.execute('CREATE TABLE completions(todo_id INTEGER NOT NULL, date TEXT NOT NULL, PRIMARY KEY(todo_id, date))');
+    await d.execute('CREATE TABLE skips(todo_id INTEGER NOT NULL, date TEXT NOT NULL, PRIMARY KEY(todo_id, date))');
+    await d.execute('CREATE TABLE overrides(todo_id INTEGER NOT NULL, date TEXT NOT NULL, title TEXT NOT NULL, description TEXT, due_time TEXT, PRIMARY KEY(todo_id, date))');
+    await d.execute('CREATE TABLE quotes(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, author TEXT)');
+    await d.execute('CREATE TABLE quote_history(quote_id INTEGER NOT NULL, shown_date TEXT NOT NULL, PRIMARY KEY(quote_id, shown_date))');
+    await d.execute('''CREATE TABLE notes(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      subject TEXT NOT NULL, topic TEXT NOT NULL, subtopic TEXT NOT NULL,
+      file_path TEXT NOT NULL, file_name TEXT NOT NULL, created_at TEXT NOT NULL)''');
+    await d.execute('''CREATE TABLE mocks(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      test_date TEXT NOT NULL, test_name TEXT NOT NULL, test_type TEXT NOT NULL,
+      subject TEXT, topic TEXT,
+      marks_obtained REAL NOT NULL, total_marks REAL NOT NULL,
+      time_minutes INTEGER, notes TEXT, created_at TEXT NOT NULL)''');
+    await d.execute('CREATE TABLE folders(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, parent_id INTEGER, created_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE files(id INTEGER PRIMARY KEY AUTOINCREMENT, folder_id INTEGER, file_name TEXT NOT NULL, file_path TEXT NOT NULL, created_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE exams(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, exam_date TEXT, notes TEXT, created_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE exam_stages(id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, stage_date TEXT, fee REAL, updated_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE watch_items(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, item_type TEXT NOT NULL, status TEXT NOT NULL, current_season INTEGER DEFAULT 0, current_episode INTEGER DEFAULT 0, total_seasons INTEGER, total_episodes INTEGER, rating REAL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE credentials(id INTEGER PRIMARY KEY AUTOINCREMENT, media TEXT NOT NULL, account_name TEXT, username TEXT, password TEXT, phone TEXT, link TEXT, notes TEXT, created_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE daily_log(date TEXT PRIMARY KEY, tasks_shown INTEGER NOT NULL, tasks_done INTEGER NOT NULL, updated_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE math_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL, total_questions INTEGER NOT NULL, correct INTEGER NOT NULL, total_time_ms INTEGER NOT NULL, avg_time_ms INTEGER NOT NULL, session_date TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT NOT NULL)');
+  }
+
+  // ---------- TODOS ----------
+  static Future<int> insert(Todo t) async {
+    final d = await db;
+    final r = await d.rawQuery('SELECT COALESCE(MAX(sort_order), 0) + 1000 AS nxt FROM todos');
+    final map = t.toMap(); map['sort_order'] = r.first['nxt'];
+    return d.insert('todos', map);
+  }
+  static Future<void> update(Todo t) async {
+    final d = await db; final map = t.toMap();
+    if (t.sortOrder == 0) {
+      final e = await d.query('todos', columns: ['sort_order'], where: 'id = ?', whereArgs: [t.id]);
+      if (e.isNotEmpty) map['sort_order'] = e.first['sort_order'];
+    }
+    await d.update('todos', map, where: 'id = ?', whereArgs: [t.id]);
+  }
+  static Future<void> updateSortOrder(int id, int o) async =>
+    (await db).update('todos', {'sort_order': o}, where: 'id = ?', whereArgs: [id]);
+  static Future<void> delete(int id) async {
+    final d = await db;
+    for (final t in ['todos', 'completions', 'skips', 'overrides']) {
+      final col = t == 'todos' ? 'id' : 'todo_id';
+      await d.delete(t, where: '$col = ?', whereArgs: [id]);
+    }
+  }
+  static Future<List<DayTask>> forDate(DateTime day) async {
+    final d = await db; final ds = fmtDate(day); final wd = day.weekday;
+    final rows = await d.rawQuery('''
+      SELECT DISTINCT t.* FROM todos t
+      WHERE (t.end_date IS NULL OR ? <= t.end_date)
+        AND ((t.recurrence='once'   AND t.date = ?)
+          OR (t.recurrence='daily'  AND t.date <= ?)
+          OR (t.recurrence='weekly' AND t.date <= ?
+              AND instr(','||COALESCE(t.weekdays,'')||',', ','||?||',') > 0))
+      UNION
+      SELECT t.* FROM todos t JOIN overrides o ON o.todo_id = t.id AND o.date = ?
+      ORDER BY sort_order ASC, id ASC
+    ''', [ds, ds, ds, ds, '$wd', ds]);
+    final done = (await d.query('completions', columns: ['todo_id'], where: 'date = ?', whereArgs: [ds])).map((r) => r['todo_id'] as int).toSet();
+    final skip = (await d.query('skips', columns: ['todo_id'], where: 'date = ?', whereArgs: [ds])).map((r) => r['todo_id'] as int).toSet();
+    final ov = {for (var r in await d.query('overrides', where: 'date = ?', whereArgs: [ds])) r['todo_id'] as int: r};
+    final normal = rows.map((r) {
+      final t = Todo.fromMap(r); final o = ov[t.id];
+      return DayTask(t, done: done.contains(t.id), skipped: skip.contains(t.id),
+        ovTitle: o?['title'] as String?, ovDesc: o?['description'] as String?, ovTime: o?['due_time'] as String?);
+    }).toList();
+    final now = DateTime.now();
+    final todayOnly = DateTime(now.year, now.month, now.day);
+    final dayOnly = DateTime(day.year, day.month, day.day);
+    final carryovers = <DayTask>[];
+    if (!dayOnly.isAfter(todayOnly)) {
+      carryovers.addAll(await _carryOvers(day));
+    }
+    return [...carryovers, ...normal];
+  }
+  static Future<void> toggleDone(int id, DateTime day, bool done) async {
+    final d = await db; final ds = fmtDate(day);
+    if (done) await d.insert('completions', {'todo_id': id, 'date': ds}, conflictAlgorithm: ConflictAlgorithm.replace);
+    else await d.delete('completions', where: 'todo_id = ? AND date = ?', whereArgs: [id, ds]);
+  }
+  static Future<void> toggleSkip(int id, DateTime day, bool skip) async {
+    final d = await db; final ds = fmtDate(day);
+    if (skip) {
+      await d.insert('skips', {'todo_id': id, 'date': ds}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await d.delete('completions', where: 'todo_id = ? AND date = ?', whereArgs: [id, ds]);
+    } else await d.delete('skips', where: 'todo_id = ? AND date = ?', whereArgs: [id, ds]);
+  }
+  static Future<void> setOverride(int id, DateTime day, String t, String? desc, String? time) async =>
+    (await db).insert('overrides', {'todo_id': id, 'date': fmtDate(day), 'title': t, 'description': desc, 'due_time': time}, conflictAlgorithm: ConflictAlgorithm.replace);
+  static Future<void> removeOverride(int id, DateTime day) async =>
+    (await db).delete('overrides', where: 'todo_id = ? AND date = ?', whereArgs: [id, fmtDate(day)]);
+  static Future<Map<int, int>> streaks(DateTime today) async {
+    final d = await db;
+    final since = fmtDate(today.subtract(const Duration(days: 365)));
+    final rows = await d.query('completions', columns: ['todo_id', 'date'], where: 'date >= ?', whereArgs: [since]);
+    final byTodo = <int, Set<String>>{};
+    for (var r in rows) byTodo.putIfAbsent(r['todo_id'] as int, () => {}).add(r['date'] as String);
+    final out = <int, int>{};
+    for (var e in byTodo.entries) {
+      var c = DateTime(today.year, today.month, today.day);
+      if (!e.value.contains(fmtDate(c))) c = c.subtract(const Duration(days: 1));
+      int n = 0;
+      while (e.value.contains(fmtDate(c))) { n++; c = c.subtract(const Duration(days: 1)); }
+      if (n > 0) out[e.key] = n;
+    }
+    return out;
+  }
+
+  static DateTime? _latestMissedDate(Todo task, DateTime day) {
+    final dayOnly = DateTime(day.year, day.month, day.day);
+    if (task.recurrence == 'once') {
+      final d = DateTime.parse(task.date);
+      return d.isBefore(dayOnly) ? d : null;
+    }
+    if (task.recurrence == 'daily') {
+      var candidate = dayOnly.subtract(const Duration(days: 1));
+      final start = DateTime.parse(task.date);
+      if (task.endDate != null) {
+        final end = DateTime.parse(task.endDate!);
+        if (candidate.isAfter(end)) candidate = end;
+      }
+      if (candidate.isBefore(start)) return null;
+      return candidate;
+    }
+    if (task.recurrence == 'weekly') {
+      var candidate = dayOnly.subtract(const Duration(days: 1));
+      final start = DateTime.parse(task.date);
+      final end = task.endDate != null ? DateTime.parse(task.endDate!) : null;
+      for (var i = 0; i < 14; i++) {
+        if (task.weekdays.contains(candidate.weekday)) {
+          if (candidate.isBefore(start)) return null;
+          if (end != null && candidate.isAfter(end)) {
+            candidate = candidate.subtract(const Duration(days: 1));
+            continue;
+          }
+          return candidate;
+        }
+        candidate = candidate.subtract(const Duration(days: 1));
+      }
+    }
+    return null;
+  }
+
+  static Future<List<DayTask>> _carryOvers(DateTime day) async {
+    final d = await db;
+    final all = await d.query('todos');
+    if (all.isEmpty) return [];
+    final since = fmtDate(DateTime(day.year, day.month, day.day).subtract(const Duration(days: 60)));
+    final compRows = await d.query('completions', where: 'date >= ?', whereArgs: [since]);
+    final skipRows = await d.query('skips', where: 'date >= ?', whereArgs: [since]);
+    final compSet = <String>{};
+    for (final r in compRows) compSet.add("${r['todo_id']}:${r['date']}");
+    final skipSet = <String>{};
+    for (final r in skipRows) skipSet.add("${r['todo_id']}:${r['date']}");
+    final now = DateTime.now();
+    final todayOnly = DateTime(now.year, now.month, now.day);
+    final result = <DayTask>[];
+    for (final row in all) {
+      final t = Todo.fromMap(row);
+      final missed = _latestMissedDate(t, day);
+      if (missed == null) continue;
+      if (todayOnly.difference(missed).inDays > 30) continue;
+      final key = "${t.id}:${fmtDate(missed)}";
+      if (compSet.contains(key) || skipSet.contains(key)) continue;
+      result.add(DayTask(t, carriedOverFrom: missed));
+    }
+    return result;
+  }
+
+  // ---------- QUOTES ----------
+  static Future<List<Quote>> allQuotes() async =>
+    (await db).query('quotes', orderBy: 'id DESC').then((r) => r.map(Quote.fromMap).toList());
+  static Future<int> addQuote(Quote q) async => (await db).insert('quotes', q.toMap());
+  static Future<void> deleteQuote(int id) async {
+    final d = await db;
+    await d.delete('quotes', where: 'id = ?', whereArgs: [id]);
+    await d.delete('quote_history', where: 'quote_id = ?', whereArgs: [id]);
+  }
+  static Future<Quote?> todayQuote() async {
+    final d = await db;
+    final today = fmtDate(DateTime.now());
+    final existing = await d.rawQuery('SELECT q.* FROM quotes q JOIN quote_history h ON h.quote_id = q.id WHERE h.shown_date = ? LIMIT 1', [today]);
+    if (existing.isNotEmpty) return Quote.fromMap(existing.first);
+    final all = await d.query('quotes');
+    if (all.isEmpty) return null;
+    final shownRows = await d.query('quote_history', columns: ['quote_id']);
+    final shownIds = shownRows.map((r) => r['quote_id'] as int).toSet();
+    var pool = all.where((q) => !shownIds.contains(q['id'] as int)).toList();
+    if (pool.isEmpty) { await d.delete('quote_history'); pool = all; }
+    final picked = pool[Random().nextInt(pool.length)];
+    await d.insert('quote_history', {'quote_id': picked['id'], 'shown_date': today});
+    return Quote.fromMap(picked);
+  }
+
+  // ---------- NOTES ----------
+  static Future<int> insertNote({required String subject, required String topic,
+    required String subtopic, required String filePath, required String fileName}) async =>
+    (await db).insert('notes', {
+      'subject': subject, 'topic': topic, 'subtopic': subtopic,
+      'file_path': filePath, 'file_name': fileName,
+      'created_at': fmtDate(DateTime.now()),
+    });
+
+  static Future<List<NoteEntry>> allNotes() async =>
+    (await db).query('notes', orderBy: 'subject, topic, subtopic').then((r) => r.map(NoteEntry.fromMap).toList());
+
+  static Future<void> deleteNote(int id, String filePath) async {
+    await (await db).delete('notes', where: 'id = ?', whereArgs: [id]);
+    try { final f = File(filePath); if (await f.exists()) await f.delete(); } catch (_) {}
+  }
+
+  // ---------- FOLDERS & FILES ----------
+  static Future<List<Map<String, dynamic>>> folderContents(int? parentId) async {
+    final d = await db;
+    final folders = parentId == null
+      ? await d.query('folders', where: 'parent_id IS NULL', orderBy: 'name')
+      : await d.query('folders', where: 'parent_id = ?', whereArgs: [parentId], orderBy: 'name');
+    final files = parentId == null
+      ? await d.query('files', where: 'folder_id IS NULL', orderBy: 'created_at DESC')
+      : await d.query('files', where: 'folder_id = ?', whereArgs: [parentId], orderBy: 'created_at DESC');
+    return [
+      ...folders.map((f) => <String, dynamic>{'type': 'folder', ...f}),
+      ...files.map((f) => <String, dynamic>{'type': 'file', ...f}),
+    ];
+  }
+
+  static Future<int> createFolder(String name, int? parentId) async =>
+    (await db).insert('folders', {'name': name, 'parent_id': parentId, 'created_at': fmtDate(DateTime.now())});
+
+  static Future<void> renameFolder(int id, String name) async =>
+    (await db).update('folders', {'name': name}, where: 'id = ?', whereArgs: [id]);
+
+  static Future<void> deleteFolder(int id) async {
+    final d = await db;
+    final ids = <int>[id];
+    final queue = [id];
+    while (queue.isNotEmpty) {
+      final pid = queue.removeAt(0);
+      final kids = await d.query('folders', columns: ['id'], where: 'parent_id = ?', whereArgs: [pid]);
+      for (final k in kids) { ids.add(k['id'] as int); queue.add(k['id'] as int); }
+    }
+    for (final fid in ids) {
+      final files = await d.query('files', where: 'folder_id = ?', whereArgs: [fid]);
+      for (final f in files) {
+        try { final fp = File(f['file_path'] as String); if (await fp.exists()) await fp.delete(); } catch (_) {}
+      }
+      await d.delete('files', where: 'folder_id = ?', whereArgs: [fid]);
+    }
+    for (final fid in ids) {
+      await d.delete('folders', where: 'id = ?', whereArgs: [fid]);
+    }
+  }
+
+  static Future<int> addFile(int? folderId, String fileName, String filePath) async =>
+    (await db).insert('files', {'folder_id': folderId, 'file_name': fileName, 'file_path': filePath, 'created_at': fmtDate(DateTime.now())});
+
+  static Future<void> deleteFile(int id, String filePath) async {
+    await (await db).delete('files', where: 'id = ?', whereArgs: [id]);
+    try { final f = File(filePath); if (await f.exists()) await f.delete(); } catch (_) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> folderPath(int? folderId) async {
+    final d = await db;
+    final path = <Map<String, dynamic>>[];
+    int? current = folderId;
+    while (current != null) {
+      final rows = await d.query('folders', where: 'id = ?', whereArgs: [current]);
+      if (rows.isEmpty) break;
+      path.insert(0, rows.first);
+      current = rows.first['parent_id'] as int?;
+    }
+    return path;
+  }
+
+  // ---------- MOCKS ----------
+  static Future<int> insertMock({
+    required String testDate, required String testName, required String testType,
+    String? subject, String? topic, required double marksObtained,
+    required double totalMarks, int? timeMinutes, String? notes}) async =>
+    (await db).insert('mocks', {
+      'test_date': testDate, 'test_name': testName, 'test_type': testType,
+      'subject': subject, 'topic': topic,
+      'marks_obtained': marksObtained, 'total_marks': totalMarks,
+      'time_minutes': timeMinutes, 'notes': notes,
+      'created_at': fmtDate(DateTime.now()),
+    });
+
+  static Future<void> deleteMock(int id) async =>
+    (await db).delete('mocks', where: 'id = ?', whereArgs: [id]);
+
+  static Future<List<MockTest>> allMocks({String? typeFilter}) async {
+    final d = await db;
+    final rows = typeFilter == null
+      ? await d.query('mocks', orderBy: 'test_date DESC, id DESC')
+      : await d.query('mocks', where: 'test_type = ?', whereArgs: [typeFilter], orderBy: 'test_date DESC, id DESC');
+    return rows.map(MockTest.fromMap).toList();
+  }
+
+  static Future<List<String>> allSubjects() async {
+    final d = await db;
+    final rows = await d.rawQuery('''
+      SELECT DISTINCT subject FROM mocks WHERE subject IS NOT NULL AND subject != ''
+      UNION SELECT DISTINCT subject FROM notes WHERE subject != ''
+    ''');
+    return rows.map((r) => r['subject'] as String).toList()..sort();
+  }
+
+  static Future<List<String>> topicsOfSubject(String subject) async {
+    final d = await db;
+    final rows = await d.rawQuery('''
+      SELECT DISTINCT topic FROM mocks WHERE subject = ? AND topic IS NOT NULL AND topic != ''
+      UNION SELECT DISTINCT topic FROM notes WHERE subject = ?
+    ''', [subject, subject]);
+    return rows.map((r) => r['topic'] as String).toList()..sort();
+  }
+
+  // ---------- EXAMS ----------
+  static Future<int> insertExam(String name, String? examDate, String? notes) async {
+    final d = await db;
+    final id = await d.insert('exams', {'name': name, 'exam_date': examDate, 'notes': notes, 'created_at': fmtDate(DateTime.now())});
+    for (final s in ['Application', 'Prelims', 'Mains', 'Interview']) {
+      await d.insert('exam_stages', {'exam_id': id, 'name': s, 'status': 'not_started', 'updated_at': fmtDate(DateTime.now())});
+    }
+    return id;
+  }
+  static Future<void> updateExam(int id, String name, String? examDate, String? notes) async =>
+    (await db).update('exams', {'name': name, 'exam_date': examDate, 'notes': notes}, where: 'id = ?', whereArgs: [id]);
+  static Future<void> deleteExam(int id) async {
+    final d = await db;
+    await d.delete('exams', where: 'id = ?', whereArgs: [id]);
+    await d.delete('exam_stages', where: 'exam_id = ?', whereArgs: [id]);
+  }
+  static Future<List<Map<String, dynamic>>> allExams() async =>
+    (await db).query('exams', orderBy: 'exam_date IS NULL, exam_date ASC, id DESC');
+  static Future<List<Map<String, dynamic>>> examStages(int examId) async =>
+    (await db).query('exam_stages', where: 'exam_id = ?', whereArgs: [examId], orderBy: 'id ASC');
+  static Future<void> addStage(int examId, String name) async =>
+    (await db).insert('exam_stages', {'exam_id': examId, 'name': name, 'status': 'not_started', 'updated_at': fmtDate(DateTime.now())});
+  static Future<void> updateStage(int id, {String? name, String? status, String? date, double? fee}) async {
+    final map = <String, dynamic>{'updated_at': fmtDate(DateTime.now())};
+    if (name != null) map['name'] = name;
+    if (status != null) map['status'] = status;
+    if (date != null) map['stage_date'] = date;
+    if (fee != null) map['fee'] = fee;
+    await (await db).update('exam_stages', map, where: 'id = ?', whereArgs: [id]);
+  }
+  static Future<void> deleteStage(int id) async =>
+    (await db).delete('exam_stages', where: 'id = ?', whereArgs: [id]);
+
+  // ---------- WATCHLIST ----------
+  static Future<int> insertWatch(Map<String, dynamic> m) async =>
+    (await db).insert('watch_items', m);
+  static Future<void> updateWatch(int id, Map<String, dynamic> m) async =>
+    (await db).update('watch_items', m, where: 'id = ?', whereArgs: [id]);
+  static Future<void> deleteWatch(int id) async =>
+    (await db).delete('watch_items', where: 'id = ?', whereArgs: [id]);
+  static Future<List<Map<String, dynamic>>> allWatch() async =>
+    (await db).query('watch_items', orderBy: 'updated_at DESC');
+
+  // ---------- CREDENTIALS ----------
+  static Future<int> insertCred(Map<String, dynamic> m) async {
+    final copy = Map<String, dynamic>.from(m);
+    final pw = copy['password'] as String?;
+    if (pw != null && pw.isNotEmpty) copy['password'] = EncryptionHelper.encrypt(pw);
+    return (await db).insert('credentials', copy);
+  }
+  static Future<void> updateCred(int id, Map<String, dynamic> m) async {
+    final copy = Map<String, dynamic>.from(m);
+    final pw = copy['password'] as String?;
+    if (pw != null && pw.isNotEmpty) copy['password'] = EncryptionHelper.encrypt(pw);
+    await (await db).update('credentials', copy, where: 'id = ?', whereArgs: [id]);
+  }
+  static Future<void> deleteCred(int id) async =>
+    (await db).delete('credentials', where: 'id = ?', whereArgs: [id]);
+  static Future<List<Map<String, dynamic>>> allCreds() async {
+    final rows = await (await db).query('credentials', orderBy: 'media ASC, id DESC');
+    return rows.map((r) {
+      final copy = Map<String, dynamic>.from(r);
+      final pw = copy['password'] as String?;
+      if (pw != null && pw.isNotEmpty) copy['password'] = EncryptionHelper.decrypt(pw);
+      return copy;
+    }).toList();
+  }
+
+  // ---------- QUOTES BULK IMPORT ----------
+  static Future<int> importQuotes(List<Quote> quotes) async {
+    final d = await db;
+    final batch = d.batch();
+    for (final q in quotes) { batch.insert('quotes', q.toMap()); }
+    await batch.commit(noResult: true);
+    return quotes.length;
+  }
+
+  static Future<void> logDaily(DateTime day, int shown, int done) async {
+    await (await db).insert('daily_log',
+      {'date': fmtDate(day), 'tasks_shown': shown, 'tasks_done': done,
+       'updated_at': DateTime.now().toIso8601String()},
+      conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  // ---------- MATH ----------
+  static Future<int> insertMathSession({
+    required String topic, required int totalQuestions, required int correct,
+    required int totalTimeMs, required int avgTimeMs, required DateTime startedAt,
+  }) async {
+    final now = DateTime.now();
+    return (await db).insert('math_sessions', {
+      'topic': topic, 'total_questions': totalQuestions, 'correct': correct,
+      'total_time_ms': totalTimeMs, 'avg_time_ms': avgTimeMs,
+      'session_date': fmtDate(now),
+      'started_at': startedAt.toIso8601String(),
+      'finished_at': now.toIso8601String(),
+    });
+  }
+
+  static Future<List<Map<String, dynamic>>> allMathSessions() async =>
+    (await db).query('math_sessions', orderBy: 'started_at DESC');
+
+  static Future<Map<String, dynamic>?> lastMathSession(String topic) async {
+    final rows = await (await db).query('math_sessions',
+      where: 'topic = ?', whereArgs: [topic], orderBy: 'started_at DESC', limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  static Future<Map<String, Map<String, dynamic>>> mathSummary() async {
+    final rows = await (await db).rawQuery('''
+      SELECT topic, COUNT(*) as sessions, SUM(correct) as total_correct,
+        SUM(total_questions) as total_q, SUM(total_time_ms) as total_ms,
+        MIN(avg_time_ms) as best_avg_ms
+      FROM math_sessions GROUP BY topic
+    ''');
+    return {for (final r in rows) r['topic'] as String: r};
+  }
+
+  static Future<Set<String>> todayCompletedTopics() async {
+    final today = fmtDate(DateTime.now());
+    final rows = await (await db).query('math_sessions',
+      columns: ['topic'], where: 'session_date = ?', whereArgs: [today]);
+    return rows.map((r) => r['topic'] as String).toSet();
+  }
+
+  static Future<int> todayQuestionCount() async {
+    final today = fmtDate(DateTime.now());
+    final rows = await (await db).rawQuery(
+      'SELECT COALESCE(SUM(total_questions), 0) as c FROM math_sessions WHERE session_date = ?',
+      [today]);
+    return (rows.first['c'] as int?) ?? 0;
+  }
+
+  static Future<Map<String, dynamic>> mathAggregateRange(DateTime from, DateTime to) async {
+    final rows = await (await db).rawQuery('''
+      SELECT COALESCE(SUM(total_questions), 0) as q,
+             COALESCE(SUM(correct), 0) as c,
+             COALESCE(SUM(total_time_ms), 0) as t,
+             COUNT(*) as s
+      FROM math_sessions WHERE session_date >= ? AND session_date <= ?
+    ''', [fmtDate(from), fmtDate(to)]);
+    final r = rows.first;
+    final q = (r['q'] as int?) ?? 0;
+    final c = (r['c'] as int?) ?? 0;
+    final t = (r['t'] as int?) ?? 0;
+    final s = (r['s'] as int?) ?? 0;
+    return {
+      'questions': q, 'correct': c, 'time_ms': t, 'sessions': s,
+      'accuracy': q == 0 ? 0.0 : c * 100.0 / q,
+      'avg_time_ms': q == 0 ? 0 : t ~/ q,
+    };
+  }
+
+  static Future<List<Map<String, dynamic>>> mathDailyStats(int days) async {
+    final since = fmtDate(DateTime.now().subtract(Duration(days: days - 1)));
+    return (await db).rawQuery('''
+      SELECT session_date,
+             SUM(total_questions) as q,
+             SUM(correct) as c
+      FROM math_sessions
+      WHERE session_date >= ?
+      GROUP BY session_date
+      ORDER BY session_date ASC
+    ''', [since]);
+  }
+}
+

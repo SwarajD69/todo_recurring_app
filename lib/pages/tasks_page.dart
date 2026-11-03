@@ -31,7 +31,7 @@ class TasksPageState extends State<TasksPage> {
     final l = await DB.forDate(_sel);
     final s = await DB.streaks(DateTime.now());
     final q = await DB.todayQuote();
-    final mathDone = await DB.todayQuestionCount();
+    final mathDone = (await DB.todayCompletedTopics()).length;
     await DB.logDaily(_sel, l.length, l.where((t) => t.done).length);
     setState(() {
       _tasks = l; _streaks = s; _quote = q;
@@ -94,7 +94,11 @@ class TasksPageState extends State<TasksPage> {
       ])));
     if (a == 'edit') await _openSheet(existing: dt.todo);
     if (a == 'override') await _openOverride(dt);
-    if (a == 'skip') { await DB.toggleSkip(dt.todo.id!, _sel, !dt.skipped); _load(); }
+    if (a == 'skip') {
+      final target = dt.carriedOverFrom ?? _sel;
+      await DB.toggleSkip(dt.todo.id!, target, !dt.skipped);
+      _load();
+    }
     if (a == 'delete') await _confirmDelete(dt.todo);
   }
   Future<void> _openQuotes() async {
@@ -117,6 +121,7 @@ class TasksPageState extends State<TasksPage> {
     }
     if (dt.displayTime != null) s = '${_t12(dt.displayTime!)} · $s';
     if (dt.overridden) s = '✏️ Override · $s';
+    if (dt.carriedOver) s = '⚠️ Overdue from ${DateFormat('d MMM').format(dt.carriedOverFrom!)} · $s';
     return s;
   }
 
@@ -180,23 +185,23 @@ class TasksPageState extends State<TasksPage> {
                 const Text("Today's Math Goal",
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                 const Spacer(),
-                Text('$_todayMathDone / 20',
+                Text('$_todayMathDone / 15',
                   style: TextStyle(fontWeight: FontWeight.bold,
-                    color: _todayMathDone >= 20 ? Colors.green : Colors.orange)),
+                    color: _todayMathDone >= 15 ? Colors.green : Colors.orange)),
               ]),
               const SizedBox(height: 6),
               ClipRRect(borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
-                  value: (_todayMathDone / 20).clamp(0.0, 1.0),
+                  value: (_todayMathDone / 15).clamp(0.0, 1.0),
                   minHeight: 6,
                   backgroundColor: Colors.green.withOpacity(0.15),
                   valueColor: AlwaysStoppedAnimation(
-                    _todayMathDone >= 20 ? Colors.green : Colors.orange))),
+                    _todayMathDone >= 15 ? Colors.green : Colors.orange))),
               const SizedBox(height: 4),
               Text(
-                _todayMathDone >= 20
-                  ? '✅ Goal reached!'
-                  : '${20 - _todayMathDone} more questions to go',
+                _todayMathDone >= 15
+                  ? '✅ All topics done!'
+                  : '${15 - _todayMathDone} topics to go',
                 style: const TextStyle(fontSize: 11, color: Colors.grey)),
             ]))),
         ),
@@ -218,10 +223,15 @@ class TasksPageState extends State<TasksPage> {
                   final dt = vis[i]; final t = dt.todo;
                   final strike = dt.done || dt.skipped;
                   final streak = t.recurrence == 'daily' ? (_streaks[t.id] ?? 0) : 0;
-                  return Card(key: ValueKey(t.id), margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  return Card(key: ValueKey('${t.id}_${dt.carriedOverFrom?.toIso8601String() ?? 'n'}'), margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    color: dt.carriedOver ? Colors.orange.withOpacity(0.1) : null,
                     child: ListTile(
                       leading: Checkbox(value: dt.done,
-                        onChanged: dt.skipped ? null : (v) async { await DB.toggleDone(t.id!, _sel, v!); _load(); }),
+                        onChanged: dt.skipped ? null : (v) async {
+                          final target = dt.carriedOverFrom ?? _sel;
+                          await DB.toggleDone(t.id!, target, v!);
+                          _load();
+                        }),
                       title: Row(children: [
                         Container(width: 22, height: 22,
                           decoration: BoxDecoration(color: _pc(t.priority), shape: BoxShape.circle),

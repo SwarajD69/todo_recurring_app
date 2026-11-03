@@ -32,16 +32,6 @@ class Quote {
   factory Quote.fromMap(Map<String, dynamic> m) => Quote(id: m['id'] as int?, text: m['text'] as String, author: m['author'] as String?);
 }
 
-class DayTask {
-  final Todo todo; final bool done; final bool skipped;
-  final String? ovTitle; final String? ovDesc; final String? ovTime;
-  DayTask(this.todo, {this.done = false, this.skipped = false, this.ovTitle, this.ovDesc, this.ovTime});
-  String get displayTitle => ovTitle ?? todo.title;
-  String? get displayDesc => ovDesc ?? todo.description;
-  String? get displayTime => ovTime ?? todo.dueTime;
-  bool get overridden => ovTitle != null || ovDesc != null || ovTime != null;
-}
-
 class NoteEntry {
   final int id; final String subject; final String topic; final String subtopic;
   final String filePath; final String fileName; final String createdAt;
@@ -55,7 +45,7 @@ class NoteEntry {
 
 class MockTest {
   final int id; final String testDate; final String testName;
-  final String testType; // 'full' | 'subject' | 'topic'
+  final String testType;
   final String? subject; final String? topic;
   final double marksObtained; final double totalMarks;
   final int? timeMinutes; final String? notes;
@@ -78,3 +68,15 @@ class MockTest {
   }
 }
 
+class DayTask {
+  final Todo todo; final bool done; final bool skipped;
+  final String? ovTitle; final String? ovDesc; final String? ovTime;
+  final DateTime? carriedOverFrom;
+  DayTask(this.todo, {this.done = false, this.skipped = false,
+    this.ovTitle, this.ovDesc, this.ovTime, this.carriedOverFrom});
+  String get displayTitle => ovTitle ?? todo.title;
+  String? get displayDesc => ovDesc ?? todo.description;
+  String? get displayTime => ovTime ?? todo.dueTime;
+  bool get overridden => ovTitle != null || ovDesc != null || ovTime != null;
+  bool get carriedOver => carriedOverFrom != null;
+}
