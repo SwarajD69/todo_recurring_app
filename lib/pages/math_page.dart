@@ -44,17 +44,17 @@ class MathGen {
   MathQuestion generate(String id) {
     switch (id) {
       case 'table':
-        final a = 2 + _r.nextInt(29);   // 2..30
-        final b = 2 + _r.nextInt(19);   // 2..20
+        final a = 2 + _r.nextInt(29);
+        final b = 2 + _r.nextInt(19);
         return MathQuestion('$a × $b', '${a * b}');
       case 'square':
-        final n = 21 + _r.nextInt(130); // 21..150
+        final n = 21 + _r.nextInt(130);
         return MathQuestion('$n²', '${n * n}');
       case 'sqrt':
         final n = 21 + _r.nextInt(130);
         return MathQuestion('√${n * n}', '$n');
       case 'cube':
-        final n = 11 + _r.nextInt(15);  // 11..25
+        final n = 11 + _r.nextInt(15);
         return MathQuestion('$n³', '${n * n * n}');
       case 'cbrt':
         final n = 11 + _r.nextInt(15);
@@ -77,11 +77,19 @@ class MathGen {
         final a = 1 + _r.nextInt(b), e = 1 + _r.nextInt(d);
         return MathQuestion('$a/$b ÷ $e/$d', _simpFrac(a * d, b * e));
       case 'percent':
-        final p = 5 + _r.nextInt(96);   // 5..100
-        final n = (10 + _r.nextInt(991)); // 10..1000
-        final ans = p * n / 100;
-        return MathQuestion('$p% of $n',
-          ans % 1 == 0 ? '${ans.toInt()}' : ans.toStringAsFixed(2));
+        // IBPS style: fractions that yield specific decimal percentages (like 14.28%, 42.86%, 62.5%, 83.33%)
+        final fractions = <List<dynamic>>[
+          [1, 7, '14.28'], [2, 7, '28.57'], [3, 7, '42.86'], [4, 7, '57.14'], [5, 7, '71.42'], [6, 7, '85.71'],
+          [1, 8, '12.5'], [3, 8, '37.5'], [5, 8, '62.5'], [7, 8, '87.5'],
+          [1, 6, '16.66'], [5, 6, '83.33'],
+          [1, 3, '33.33'], [2, 3, '66.66'],
+          [1, 9, '11.11'], [4, 9, '44.44'], [5, 9, '55.55'], [8, 9, '88.88']
+        ];
+        final f = fractions[_r.nextInt(fractions.length)];
+        final multiplier = 10 + _r.nextInt(91); // 10 to 100
+        final total = (f[1] as int) * multiplier;
+        final ans = (f[0] as int) * multiplier;
+        return MathQuestion('${f[2]}% of $total', '$ans');
       case 'add':
         final a = 100 + _r.nextInt(900), b = 100 + _r.nextInt(900);
         return MathQuestion('$a + $b', '${a + b}');
@@ -90,8 +98,21 @@ class MathGen {
         if (a < b) { final t = a; a = b; b = t; }
         return MathQuestion('$a − $b', '${a - b}');
       case 'simp':
-        final a = 5 + _r.nextInt(20), b = 2 + _r.nextInt(9), c = 2 + _r.nextInt(9), d = 2 + _r.nextInt(10);
-        return MathQuestion('$a + $b × $c − $d', '${a + b * c - d}');
+        final type = _r.nextInt(3);
+        final a = 5 + _r.nextInt(15);
+        final b = 2 + _r.nextInt(12);
+        final c = 2 + _r.nextInt(9);
+        final d = 2 + _r.nextInt(10);
+        if (type == 0) {
+          // Format: a + b × c - d
+          return MathQuestion('$a + $b × $c − $d', '${a + b * c - d}');
+        } else if (type == 1) {
+          // Format: a × b + c × d
+          return MathQuestion('$a × $b + $c × $d', '${a * b + c * d}');
+        } else {
+          // Format: (a + b) × c − d
+          return MathQuestion('($a + $b) × $c − $d', '${(a + b) * c - d}');
+        }
       case 'mul':
         final a = 100 + _r.nextInt(900), b = 11 + _r.nextInt(89);
         return MathQuestion('$a × $b', '${a * b}');
@@ -347,7 +368,9 @@ class _MathSessionPageState extends State<MathSessionPage> {
             TextField(
               controller: _answerCtrl,
               focusNode: _focus,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+              keyboardType: TextInputType.text,
+              autocorrect: false,
+              enableSuggestions: false,
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 28),
               decoration: InputDecoration(

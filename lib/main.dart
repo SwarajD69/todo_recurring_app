@@ -7,12 +7,14 @@ import 'usage_helper.dart';
 import 'notification_helper.dart';
 import 'encryption_helper.dart';
 import 'settings_page.dart';
+import 'pages/dashboard_page.dart';
 import 'pages/tasks_page.dart';
 import 'pages/notes_page.dart';
 import 'pages/mocks_page.dart';
 import 'pages/exams_page.dart';
 import 'pages/watch_page.dart';
 import 'pages/creds_page.dart';
+import 'pages/dashboard_page.dart';
 import 'pages/tasks_page.dart';
 import 'pages/math_page.dart';
 
@@ -114,8 +116,8 @@ class _MainShellState extends State<MainShell> {
   });
 
   Future<void> _onTabSelected(int i) async {
-    if (i == 0) _globalTasksKey.currentState?.refresh();
-    if (i == 6 && !_credsUnlocked) {
+    if (i == 1) _globalTasksKey.currentState?.refresh();
+    if (i == 7 && !_credsUnlocked) {
       final enabled = await PinHelper.isEnabled();
       if (enabled) {
         final pin = await _askPin();
@@ -167,12 +169,13 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext c) {
     final pages = [
+      DashboardPage(onNavigateToTasks: () => _onTabSelected(1)),
       TasksPage(
         key: _globalTasksKey,
         mode: widget.mode,
         onToggleMode: widget.onToggleMode,
         onRefreshAll: _refreshAll,
-        onNavigateToMath: () => _onTabSelected(3),
+        onNavigateToMath: () => _onTabSelected(4),
       ),
       const NotesPage(),
       const MocksPage(),
@@ -182,45 +185,69 @@ class _MainShellState extends State<MainShell> {
       const CredsPage(),
     ];
     return Scaffold(
-      body: IndexedStack(
-        key: ValueKey(_refreshKey),
-        index: _index,
-        children: pages,
+      appBar: AppBar(
+        title: const Text('Study Buddy'),
+        leading: Builder(
+          builder: (context) => IconButton(
+            icon: const Icon(Icons.menu),
+            onPressed: () => Scaffold.of(context).openDrawer(),
+          ),
+        ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        type: BottomNavigationBarType.fixed,
-        currentIndex: _index,
-        onTap: _onTabSelected,
-        selectedFontSize: 10,
-        unselectedFontSize: 10,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.checklist), label: 'Tasks'),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.folder_outlined),
-            label: 'Notes',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.quiz_outlined),
-            label: 'Mocks',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.calculate_outlined),
-            label: 'Math',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.school_outlined),
-            label: 'Exams',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.movie_outlined),
-            label: 'Watch',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.key_outlined),
-            label: 'Creds',
-          ),
-        ],
+      drawer: Drawer(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            DrawerHeader(
+              decoration: BoxDecoration(color: Theme.of(c).colorScheme.primary),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Icon(Icons.school, color: Colors.white, size: 40),
+                  SizedBox(height: 8),
+                  Text('Study Buddy', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                ],
+              ),
+            ),
+            _drawerTile(c, Icons.dashboard, 'Dashboard', 0),
+            _drawerTile(c, Icons.checklist, 'Tasks', 1),
+            _drawerTile(c, Icons.folder_outlined, 'Notes', 2),
+            _drawerTile(c, Icons.quiz_outlined, 'Mocks', 3),
+            _drawerTile(c, Icons.calculate_outlined, 'Math', 4),
+            _drawerTile(c, Icons.school_outlined, 'Exams', 5),
+            _drawerTile(c, Icons.movie_outlined, 'Watch', 6),
+            _drawerTile(c, Icons.key_outlined, 'Creds', 7),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.settings),
+              title: const Text('Settings'),
+              onTap: () {
+                Navigator.pop(c);
+                Navigator.of(c).push(MaterialPageRoute(builder: (_) => SettingsPage(onRefreshAll: _refreshAll)));
+              },
+            ),
+          ],
+        ),
       ),
+      body: IndexedStack(key: ValueKey(_refreshKey), index: _index, children: pages),
+    );
+  }
+
+  Widget _drawerTile(BuildContext context, IconData icon, String label, int index) {
+    final isSelected = _index == index;
+    return ListTile(
+      leading: Icon(icon, color: isSelected ? Theme.of(context).colorScheme.primary : null),
+      title: Text(label, style: TextStyle(
+        color: isSelected ? Theme.of(context).colorScheme.primary : null,
+        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+      )),
+      selected: isSelected,
+      selectedTileColor: Theme.of(context).colorScheme.primary.withOpacity(0.1),
+      onTap: () {
+        Navigator.pop(context);
+        _onTabSelected(index);
+      },
     );
   }
 }

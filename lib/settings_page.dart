@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'pin_helper.dart';
 import 'backup_helper.dart';
 import 'usage_helper.dart';
@@ -15,6 +16,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _busy = false;
   int _dayCount = 1;
   int _streak = 1;
+  int _mathGoal = 15;
 
   @override
   void initState() {
@@ -26,11 +28,14 @@ class _SettingsPageState extends State<SettingsPage> {
     final enabled = await PinHelper.isEnabled();
     final day = await UsageHelper.dayCount();
     final streak = await UsageHelper.streak();
+    final sp = await SharedPreferences.getInstance();
+    final goal = sp.getInt('math_goal') ?? 15;
     if (!mounted) return;
     setState(() {
       _pinEnabled = enabled;
       _dayCount = day;
       _streak = streak;
+      _mathGoal = goal;
     });
   }
 
@@ -185,6 +190,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onTap: _togglePin,
               ),
               const Divider(),
+              
               ListTile(
                 leading: const Icon(Icons.upload_file),
                 title: const Text('Export all data'),
