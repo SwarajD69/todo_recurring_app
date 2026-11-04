@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models.dart';
 import '../db.dart';
+import '../notification_helper.dart';
 
 // ============================================================
 // TOPIC DEFINITIONS
@@ -317,6 +318,7 @@ class _MathSessionPageState extends State<MathSessionPage> {
       avgTimeMs: avg,
       startedAt: _sessionStart,
     );
+    await NotificationHelper.syncAll(force: true);
     setState(() => _saving = false);
   }
 

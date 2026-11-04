@@ -421,6 +421,21 @@ class DB {
     return rows.map((r) => r['topic'] as String).toList()..sort();
   }
 
+  static Future<List<Todo>> allTodosWithDueTime() async {
+    final rows = await (await db).query('todos',
+      where: "due_time IS NOT NULL AND due_time != ''");
+    return rows.map(Todo.fromMap).toList();
+  }
+
+  static Future<List<Map<String, dynamic>>> upcomingExams(int days) async {
+    final today = DateTime.now();
+    final limit = fmtDate(today.add(Duration(days: days)));
+    return (await db).query('exams',
+      where: 'exam_date IS NOT NULL AND exam_date >= ? AND exam_date <= ?',
+      whereArgs: [fmtDate(today), limit],
+      orderBy: 'exam_date ASC');
+  }
+
   // ---------- EXAMS ----------
   static Future<int> insertExam(String name, String? examDate, String? notes) async {
     final d = await db;

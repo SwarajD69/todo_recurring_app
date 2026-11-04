@@ -1,0 +1,100 @@
+{
+  "app": "StudyBuddy",
+  "version": 12,
+  "exported_at": "2026-11-03T12:00:00.000Z",
+  "data": {
+    "todos": [
+      {"id": 10, "title": "Fix the Wi-Fi router", "description": "Overdue by 4 days", "date": "2026-10-30", "end_date": null, "recurrence": "once", "weekdays": null, "priority": 1, "sort_order": 100, "due_time": null},
+      {"id": 11, "title": "Submit College Form", "description": "Overdue by 1 day", "date": "2026-11-02", "end_date": null, "recurrence": "once", "weekdays": null, "priority": 1, "sort_order": 200, "due_time": "17:00"},
+      {"id": 12, "title": "Daily Yoga", "description": "15 mins", "date": "2026-10-01", "end_date": null, "recurrence": "daily", "weekdays": null, "priority": 3, "sort_order": 300, "due_time": "06:00"},
+      {"id": 13, "title": "Read Atomic Habits", "description": "1 chapter a day", "date": "2026-10-15", "end_date": null, "recurrence": "daily", "weekdays": null, "priority": 2, "sort_order": 400, "due_time": "21:00"},
+      {"id": 14, "title": "Physics Class", "description": "Mon/Wed/Fri", "date": "2026-10-01", "end_date": null, "recurrence": "weekly", "weekdays": "1,3,5", "priority": 1, "sort_order": 500, "due_time": "09:00"},
+      {"id": 15, "title": "Mock Test Review", "description": "Sunday analysis", "date": "2026-10-01", "end_date": null, "recurrence": "weekly", "weekdays": "7", "priority": 1, "sort_order": 600, "due_time": "15:00"},
+      {"id": 16, "title": "Buy Groceries", "description": "Milk, eggs, bread", "date": "2026-11-03", "end_date": null, "recurrence": "once", "weekdays": null, "priority": 2, "sort_order": 700, "due_time": null}
+    ],
+    "completions": [
+      {"todo_id": 12, "date": "2026-11-03"},
+      {"todo_id": 13, "date": "2026-11-03"},
+      {"todo_id": 14, "date": "2026-11-02"}
+    ],
+    "skips": [
+      {"todo_id": 14, "date": "2026-10-30"}
+    ],
+    "overrides": [
+      {"todo_id": 15, "date": "2026-11-01", "title": "Mock Test Review (Moved to 5 PM)", "description": "Rescheduled", "due_time": "17:00"}
+    ],
+    "quotes": [
+      {"id": 1, "text": "The only way to do great work is to love what you do.", "author": "Steve Jobs"},
+      {"id": 2, "text": "Success is not final, failure is not fatal: it is the courage to continue that counts.", "author": "Winston Churchill"},
+      {"id": 3, "text": "You miss 100% of the shots you don't take.", "author": "Wayne Gretzky"}
+    ],
+    "quote_history": [
+      {"quote_id": 1, "shown_date": "2026-11-03"}
+    ],
+    "folders": [
+      {"id": 1, "name": "Computer Science", "parent_id": null, "created_at": "2026-10-01"},
+      {"id": 2, "name": "Python", "parent_id": 1, "created_at": "2026-10-01"},
+      {"id": 3, "name": "Basics", "parent_id": 2, "created_at": "2026-10-01"},
+      {"id": 4, "name": "Loops", "parent_id": 3, "created_at": "2026-10-01"},
+      {"id": 5, "name": "Math", "parent_id": null, "created_at": "2026-10-01"},
+      {"id": 6, "name": "Calculus", "parent_id": 5, "created_at": "2026-10-01"}
+    ],
+    "files": [
+      {"id": 1, "folder_id": 4, "file_name": "for_loop_notes.pdf", "file_path": "/fake/path/for_loop_notes.pdf", "created_at": "2026-10-01"},
+      {"id": 2, "folder_id": 4, "file_name": "while_loop_examples.png", "file_path": "/fake/path/while_loop_examples.png", "created_at": "2026-10-02"},
+      {"id": 3, "folder_id": 6, "file_name": "derivatives_formula_sheet.pdf", "file_path": "/fake/path/derivatives_formula_sheet.pdf", "created_at": "2026-10-05"}
+    ],
+    "mocks": [
+      {"id": 1, "test_date": "2026-10-01", "test_name": "Full Mock 1", "test_type": "full", "subject": null, "topic": null, "marks_obtained": 85.0, "total_marks": 200.0, "time_minutes": 120, "notes": "Baseline test", "created_at": "2026-10-01"},
+      {"id": 2, "test_date": "2026-10-08", "test_name": "Full Mock 2", "test_type": "full", "subject": null, "topic": null, "marks_obtained": 110.0, "total_marks": 200.0, "time_minutes": 115, "notes": "Better time management", "created_at": "2026-10-08"},
+      {"id": 3, "test_date": "2026-10-15", "test_name": "Maths Topic Test", "test_type": "topic", "subject": "Math", "topic": "Calculus", "marks_obtained": 28.0, "total_marks": 40.0, "time_minutes": 30, "notes": "Silly mistakes in limits", "created_at": "2026-10-15"},
+      {"id": 4, "test_date": "2026-10-22", "test_name": "Full Mock 3", "test_type": "full", "subject": null, "topic": null, "marks_obtained": 135.0, "total_marks": 200.0, "time_minutes": 118, "notes": "Consistent improvement", "created_at": "2026-10-22"},
+      {"id": 5, "test_date": "2026-10-29", "test_name": "Physics Subject Test", "test_type": "subject", "subject": "Physics", "topic": null, "marks_obtained": 52.0, "total_marks": 60.0, "time_minutes": 45, "notes": "Kinematics is solid", "created_at": "2026-10-29"},
+      {"id": 6, "test_date": "2026-11-02", "test_name": "Full Mock 4", "test_type": "full", "subject": null, "topic": null, "marks_obtained": 158.0, "total_marks": 200.0, "time_minutes": 110, "notes": "Target 170 next time", "created_at": "2026-11-02"}
+    ],
+    "math_sessions": [
+      {"id": 1, "topic": "table", "total_questions": 10, "correct": 8, "total_time_ms": 45000, "avg_time_ms": 4500, "session_date": "2026-10-28", "started_at": "2026-10-28T10:00:00.000", "finished_at": "2026-10-28T10:01:00.000"},
+      {"id": 2, "topic": "table", "total_questions": 10, "correct": 9, "total_time_ms": 38000, "avg_time_ms": 3800, "session_date": "2026-10-30", "started_at": "2026-10-30T10:00:00.000", "finished_at": "2026-10-30T10:01:00.000"},
+      {"id": 3, "topic": "table", "total_questions": 10, "correct": 10, "total_time_ms": 30000, "avg_time_ms": 3000, "session_date": "2026-11-01", "started_at": "2026-11-01T10:00:00.000", "finished_at": "2026-11-01T10:01:00.000"},
+      {"id": 4, "topic": "table", "total_questions": 10, "correct": 10, "total_time_ms": 25000, "avg_time_ms": 2500, "session_date": "2026-11-03", "started_at": "2026-11-03T10:00:00.000", "finished_at": "2026-11-03T10:01:00.000"},
+      
+      {"id": 5, "topic": "square", "total_questions": 10, "correct": 5, "total_time_ms": 60000, "avg_time_ms": 6000, "session_date": "2026-10-29", "started_at": "2026-10-29T11:00:00.000", "finished_at": "2026-10-29T11:02:00.000"},
+      {"id": 6, "topic": "square", "total_questions": 10, "correct": 7, "total_time_ms": 52000, "avg_time_ms": 5200, "session_date": "2026-11-02", "started_at": "2026-11-02T11:00:00.000", "finished_at": "2026-11-02T11:02:00.000"},
+      
+      {"id": 7, "topic": "add", "total_questions": 10, "correct": 9, "total_time_ms": 40000, "avg_time_ms": 4000, "session_date": "2026-10-31", "started_at": "2026-10-31T12:00:00.000", "finished_at": "2026-10-31T12:01:00.000"}
+    ],
+    "exams": [
+      {"id": 1, "name": "SSC CGL Tier 1", "exam_date": "2026-11-15", "notes": "Admit card pending", "created_at": "2026-10-01"},
+      {"id": 2, "name": "Bank PO Mains", "exam_date": "2027-01-20", "notes": "Focus on DI", "created_at": "2026-10-01"}
+    ],
+    "exam_stages": [
+      {"id": 1, "exam_id": 1, "name": "Application", "status": "applied", "stage_date": "2026-10-05", "fee": 100.0, "updated_at": "2026-10-05"},
+      {"id": 2, "exam_id": 1, "name": "Prelims", "status": "not_started", "stage_date": null, "fee": 0.0, "updated_at": "2026-10-05"},
+      {"id": 3, "exam_id": 2, "name": "Application", "status": "applied", "stage_date": "2026-11-01", "fee": 600.0, "updated_at": "2026-11-01"},
+      {"id": 4, "exam_id": 2, "name": "Prelims", "status": "selected", "stage_date": "2026-11-10", "fee": 0.0, "updated_at": "2026-11-01"},
+      {"id": 5, "exam_id": 2, "name": "Mains", "status": "in_progress", "stage_date": null, "fee": 0.0, "updated_at": "2026-11-01"}
+    ],
+    "watch_items": [
+      {"id": 1, "title": "Breaking Bad", "item_type": "series", "status": "watching", "current_season": 4, "current_episode": 8, "total_seasons": 5, "total_episodes": 62, "rating": 9.5, "notes": "Best show ever", "created_at": "2026-10-01", "updated_at": "2026-11-02"},
+      {"id": 2, "title": "One Piece", "item_type": "anime", "status": "watching", "current_season": 20, "current_episode": 1050, "total_seasons": 21, "total_episodes": 1100, "rating": 9.0, "notes": "Wano arc", "created_at": "2026-10-01", "updated_at": "2026-11-03"},
+      {"id": 3, "title": "Dune: Part Two", "item_type": "movie", "status": "completed", "current_season": 0, "current_episode": 0, "total_seasons": 0, "total_episodes": 0, "rating": 9.0, "notes": null, "created_at": "2026-10-01", "updated_at": "2026-10-10"},
+      {"id": 4, "title": "Stranger Things S5", "item_type": "series", "status": "upcoming", "current_season": 0, "current_episode": 0, "total_seasons": 5, "total_episodes": 8, "rating": 0.0, "notes": "Waiting for release", "created_at": "2026-10-01", "updated_at": "2026-10-01"}
+    ],
+    "credentials": [
+      {"id": 1, "media": "Netflix", "account_name": "Family Plan", "username": "family@email.com", "password": "netflixpass123", "phone": null, "link": "https://netflix.com", "notes": "Shared with 4 people", "created_at": "2026-10-01"},
+      {"id": 2, "media": "Instagram", "account_name": "Personal", "username": null, "password": "insta_secret", "phone": "9876543210", "link": null, "notes": "Login via OTP", "created_at": "2026-10-01"},
+      {"id": 3, "media": "GitHub", "account_name": "Work", "username": "swaraj-dev", "password": "GitHubSuperSecret!", "phone": null, "link": "https://github.com/login", "notes": "Recovery codes in drive", "created_at": "2026-10-01"}
+    ],
+    "daily_log": [
+      {"date": "2026-10-28", "tasks_shown": 4, "tasks_done": 2, "updated_at": "2026-10-28T23:59:00.000"},
+      {"date": "2026-10-29", "tasks_shown": 4, "tasks_done": 3, "updated_at": "2026-10-29T23:59:00.000"},
+      {"date": "2026-10-30", "tasks_shown": 5, "tasks_done": 1, "updated_at": "2026-10-30T23:59:00.000"},
+      {"date": "2026-10-31", "tasks_shown": 4, "tasks_done": 4, "updated_at": "2026-10-31T23:59:00.000"},
+      {"date": "2026-11-01", "tasks_shown": 4, "tasks_done": 3, "updated_at": "2026-11-01T23:59:00.000"},
+      {"date": "2026-11-02", "tasks_shown": 5, "tasks_done": 4, "updated_at": "2026-11-02T23:59:00.000"},
+      {"date": "2026-11-03", "tasks_shown": 6, "tasks_done": 2, "updated_at": "2026-11-03T12:00:00.000"}
+    ],
+    "notes": [],
+    "skips": [{"todo_id": 14, "date": "2026-10-30"}]
+  }
+}

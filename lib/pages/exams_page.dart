@@ -40,10 +40,28 @@ class _ExamsPageState extends State<ExamsPage> {
                   child: ListTile(
                     leading: const Icon(Icons.school, color: Colors.indigo),
                     title: Text(e['name'] as String, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text([
-                      if (examDate != null) 'Exam: $examDate',
-                      if (notes != null && notes.isNotEmpty) notes,
-                    ].join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis),
+                    subtitle: Builder(builder: (_) {
+                      String? daysLeft;
+                      if (examDate != null) {
+                        final d = DateTime.parse(examDate);
+                        final now = DateTime.now();
+                        final today = DateTime(now.year, now.month, now.day);
+                        final diff = DateTime(d.year, d.month, d.day)
+                            .difference(today).inDays;
+                        if (diff >= 0) {
+                          daysLeft = diff == 0
+                              ? '🎯 TODAY'
+                              : '⏳ $diff day${diff == 1 ? "" : "s"} left';
+                        }
+                      }
+                      return Text([
+                        if (daysLeft != null) daysLeft,
+                        if (examDate != null) 'Exam: $examDate',
+                        if (notes != null && notes.isNotEmpty) notes,
+                      ].join(' · '), maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: daysLeft != null
+                            ? Colors.deepOrange : null, fontSize: 12));
+                    }),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => _open(e),
                   ));
