@@ -248,7 +248,8 @@ class TasksPageState extends State<TasksPage> {
                     ));
                 }))
       ]),
-      floatingActionButton: FloatingActionButton(onPressed: () => _openSheet(), child: const Icon(Icons.add)),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'tasks_fab',onPressed: () => _openSheet(), child: const Icon(Icons.add)),
     );
   }
 }

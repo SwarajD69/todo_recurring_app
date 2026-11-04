@@ -17,6 +17,7 @@ import 'pages/creds_page.dart';
 import 'pages/dashboard_page.dart';
 import 'pages/tasks_page.dart';
 import 'pages/math_page.dart';
+import 'pages/workout_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -117,7 +118,7 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _onTabSelected(int i) async {
     if (i == 1) _globalTasksKey.currentState?.refresh();
-    if (i == 7 && !_credsUnlocked) {
+    if (i == 8 && !_credsUnlocked) {
       final enabled = await PinHelper.isEnabled();
       if (enabled) {
         final pin = await _askPin();
@@ -180,6 +181,7 @@ class _MainShellState extends State<MainShell> {
       const NotesPage(),
       const MocksPage(),
       const MathPage(),
+      const WorkoutPage(),
       const ExamsPage(),
       const WatchPage(),
       const CredsPage(),
@@ -215,9 +217,10 @@ class _MainShellState extends State<MainShell> {
             _drawerTile(c, Icons.folder_outlined, 'Notes', 2),
             _drawerTile(c, Icons.quiz_outlined, 'Mocks', 3),
             _drawerTile(c, Icons.calculate_outlined, 'Math', 4),
-            _drawerTile(c, Icons.school_outlined, 'Exams', 5),
-            _drawerTile(c, Icons.movie_outlined, 'Watch', 6),
-            _drawerTile(c, Icons.key_outlined, 'Creds', 7),
+            _drawerTile(c, Icons.fitness_center, 'Workout', 5),
+            _drawerTile(c, Icons.school_outlined, 'Exams', 6),
+            _drawerTile(c, Icons.movie_outlined, 'Watch', 7),
+            _drawerTile(c, Icons.key_outlined, 'Creds', 8),
             const Divider(),
             ListTile(
               leading: const Icon(Icons.settings),

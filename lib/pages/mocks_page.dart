@@ -68,7 +68,8 @@ class _MocksPageState extends State<MocksPage> {
                       onPressed: () => _delete(m)),
                   ));
               }),
-      floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'mocks_fab',onPressed: _add, child: const Icon(Icons.add)),
     );
   }
 }

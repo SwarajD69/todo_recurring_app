@@ -228,7 +228,8 @@ class _NotesPageState extends State<NotesPage> {
                   );
                 })),
       ]),
-      floatingActionButton: FloatingActionButton(onPressed: _showAddMenu, child: const Icon(Icons.add)),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'notes_fab',onPressed: _showAddMenu, child: const Icon(Icons.add)),
     );
   }
 }

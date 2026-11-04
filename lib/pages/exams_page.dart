@@ -66,7 +66,8 @@ class _ExamsPageState extends State<ExamsPage> {
                     onTap: () => _open(e),
                   ));
               }),
-      floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'exams_fab',onPressed: _add, child: const Icon(Icons.add)),
     );
   }
 }

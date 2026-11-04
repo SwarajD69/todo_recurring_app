@@ -11,7 +11,7 @@ class DB {
   static Future<Database> get db async {
     if (_db != null) return _db!;
     final path = p.join(await getDatabasesPath(), 'todo.db');
-    _db = await openDatabase(path, version: 10,
+    _db = await openDatabase(path, version: 12,
       onCreate: (d, v) => _createAll(d),
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
@@ -81,6 +81,18 @@ class DB {
         }
         if (oldV < 10) {
           await d.execute('CREATE TABLE IF NOT EXISTS math_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL, total_questions INTEGER NOT NULL, correct INTEGER NOT NULL, total_time_ms INTEGER NOT NULL, avg_time_ms INTEGER NOT NULL, session_date TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT NOT NULL)');
+        }
+        if (oldV < 11) {
+          await d.execute('CREATE TABLE IF NOT EXISTS user_profile(id INTEGER PRIMARY KEY, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT)');
+        }
+        if (oldV < 12) {
+          await d.execute('ALTER TABLE user_profile ADD COLUMN days_per_week INTEGER DEFAULT 3');
+          await d.execute('ALTER TABLE user_profile ADD COLUMN body_type TEXT DEFAULT "Skinny"');
+          await d.execute("ALTER TABLE user_profile ADD COLUMN rank TEXT DEFAULT 'E'");
+          await d.execute('ALTER TABLE user_profile ADD COLUMN xp INTEGER DEFAULT 0');
+          await d.execute('ALTER TABLE user_profile ADD COLUMN points INTEGER DEFAULT 0');
+          await d.execute('CREATE TABLE IF NOT EXISTS water_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, amount_ml INTEGER NOT NULL)');
+          await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, exercise TEXT NOT NULL, weight REAL NOT NULL, reps INTEGER NOT NULL, sets INTEGER NOT NULL)');
           try {
             final creds = await d.query('credentials');
             for (final cr in creds) {
@@ -123,6 +135,7 @@ class DB {
     await d.execute('CREATE TABLE watch_items(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, item_type TEXT NOT NULL, status TEXT NOT NULL, current_season INTEGER DEFAULT 0, current_episode INTEGER DEFAULT 0, total_seasons INTEGER, total_episodes INTEGER, rating REAL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
     await d.execute('CREATE TABLE credentials(id INTEGER PRIMARY KEY AUTOINCREMENT, media TEXT NOT NULL, account_name TEXT, username TEXT, password TEXT, phone TEXT, link TEXT, notes TEXT, created_at TEXT NOT NULL)');
     await d.execute('CREATE TABLE daily_log(date TEXT PRIMARY KEY, tasks_shown INTEGER NOT NULL, tasks_done INTEGER NOT NULL, updated_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE user_profile(id INTEGER PRIMARY KEY, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT, days_per_week INTEGER, body_type TEXT, rank TEXT, xp INTEGER, points INTEGER)');
     await d.execute('CREATE TABLE math_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL, total_questions INTEGER NOT NULL, correct INTEGER NOT NULL, total_time_ms INTEGER NOT NULL, avg_time_ms INTEGER NOT NULL, session_date TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT NOT NULL)');
   }
 
@@ -601,5 +614,134 @@ class DB {
       ORDER BY session_date ASC
     ''', [since]);
   }
-}
 
+  // ---------- WORKOUT & PROFILE ----------
+  static Future<Map<String, dynamic>?> getProfile() async {
+    try {
+      final d = await db;
+      // Safety net: Create table if it somehow didn't get created
+      await d.execute('CREATE TABLE IF NOT EXISTS user_profile(id INTEGER PRIMARY KEY, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT, days_per_week INTEGER, body_type TEXT, rank TEXT, xp INTEGER, points INTEGER)');
+      final rows = await d.query('user_profile', limit: 1);
+      return rows.isEmpty ? null : rows.first;
+    } catch (e) {
+      print("Profile fetch error: \$e");
+      return null;
+    }
+  }
+
+  static Future<void> saveProfile(Map<String, dynamic> profile) async {
+    final d = await db;
+    await d.delete('user_profile');
+    await d.insert('user_profile', profile);
+  }
+
+  static Future<int> getTodayWater() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS water_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, amount_ml INTEGER NOT NULL)');
+      final today = fmtDate(DateTime.now());
+      final rows = await d.rawQuery("SELECT SUM(amount_ml) as total FROM water_logs WHERE date = ?", [today]);
+      return (rows.first['total'] as int?) ?? 0;
+    } catch (e) {
+      print("Water fetch error: \$e");
+      return 0;
+    }
+  }
+
+  static Future<void> addWater(int amount) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS water_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, amount_ml INTEGER NOT NULL)');
+      final today = fmtDate(DateTime.now());
+      await d.insert('water_logs', {'date': today, 'amount_ml': amount});
+    } catch (e) {
+      print("Water add error: \$e");
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getWorkoutLogs() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, exercise TEXT NOT NULL, weight REAL NOT NULL, reps INTEGER NOT NULL, sets INTEGER NOT NULL)');
+      return (await d.query('workout_logs', orderBy: 'date DESC, id DESC'));
+    } catch (e) { return []; }
+  }
+  
+  static Future<Map<String, dynamic>?> getLastLogForExercise(String exercise) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, exercise TEXT NOT NULL, weight REAL NOT NULL, reps INTEGER NOT NULL, sets INTEGER NOT NULL)');
+      final rows = await d.query('workout_logs', where: 'exercise = ?', whereArgs: [exercise], orderBy: 'id DESC', limit: 1);
+      return rows.isEmpty ? null : rows.first;
+    } catch (e) { return null; }
+  }
+
+  static Future<void> insertWorkoutLog(String exercise, double weight, int reps, int sets) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, exercise TEXT NOT NULL, weight REAL NOT NULL, reps INTEGER NOT NULL, sets INTEGER NOT NULL)');
+      final today = fmtDate(DateTime.now());
+      await d.insert('workout_logs', {
+        'date': today, 'exercise': exercise, 'weight': weight, 'reps': reps, 'sets': sets
+      });
+    } catch (e) { print("Insert workout error: \$e"); }
+  }
+
+  // ---------- SYSTEM HELPERS ----------
+  static Future<void> addXpAndPoints(int xp, int points) async {
+    final d = await db;
+    final profile = await getProfile();
+    if (profile == null) return;
+    
+    int currentXp = (profile['xp'] as int?) ?? 0;
+    int currentPts = (profile['points'] as int?) ?? 0;
+    String currentRank = profile['rank'] as String? ?? 'E';
+    
+    int newXp = currentXp + xp;
+    String newRank = currentRank;
+    
+    // Rank thresholds (E: 0, D: 500, C: 1500, B: 3000, A: 5000, S: 10000)
+    if (newXp >= 10000) newRank = 'S';
+    else if (newXp >= 5000) newRank = 'A';
+    else if (newXp >= 3000) newRank = 'B';
+    else if (newXp >= 1500) newRank = 'C';
+    else if (newXp >= 500) newRank = 'D';
+
+    await d.update('user_profile', {
+      'xp': newXp,
+      'points': currentPts + points,
+      'rank': newRank
+    }, where: 'id = 1');
+  }
+
+  // ---------- WORKOUT LOGGER ----------
+  static Future<List<String>> getExercisesForGoal(String goal) async {
+    if (goal.contains('Muscle') || goal.contains('Weight Gain')) {
+      return ['Bench Press', 'Squats', 'Deadlift', 'Pull Ups', 'Shoulder Press', 'Barbell Rows', 'Bicep Curls', 'Tricep Pushdowns'];
+    } else if (goal.contains('Fat Loss')) {
+      return ['Push Ups', 'Bodyweight Squats', 'Burpees', 'Plank', 'Mountain Climbers', 'Jumping Jacks', 'Lunges', 'Russian Twists'];
+    }
+    return ['Push Ups', 'Pull Ups', 'Squats', 'Plank', 'Dumbbell Press', 'Dumbbell Rows'];
+  }
+
+  static Future<void> finishWorkout(List<Map<String, dynamic>> session) async {
+    final d = await db;
+    int totalSets = 0;
+    for (var log in session) {
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, exercise TEXT NOT NULL, weight REAL NOT NULL, reps INTEGER NOT NULL, sets INTEGER NOT NULL)');
+      await d.insert('workout_logs', {
+        'date': fmtDate(DateTime.now()),
+        'exercise': log['exercise'],
+        'weight': log['weight'],
+        'reps': log['reps'],
+        'sets': log['sets'],
+      });
+      totalSets += (log['sets'] as int);
+    }
+    
+    // Award XP and Points (e.g., 5 XP and 2 Points per set)
+    int xpEarned = totalSets * 5;
+    int ptsEarned = totalSets * 2;
+    await addXpAndPoints(xpEarned, ptsEarned);
+  }
+}
