@@ -69,7 +69,9 @@ class _MocksPageState extends State<MocksPage> {
                   ));
               }),
       floatingActionButton: FloatingActionButton(
-        heroTag: 'mocks_fab',onPressed: _add, child: const Icon(Icons.add)),
+        heroTag: 'mocks_page_fab',
+        
+        onPressed: _add, child: const Icon(Icons.add)),
     );
   }
 }

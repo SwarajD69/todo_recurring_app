@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models.dart';
@@ -271,6 +272,8 @@ class MathSessionPage extends StatefulWidget {
 
 class _MathSessionPageState extends State<MathSessionPage> {
   final _gen = MathGen();
+  int _secondsLeft = 300; // 5 minutes
+  Timer? _timer;
   final _answerCtrl = TextEditingController();
   final _focus = FocusNode();
   late List<MathQuestion> _qs;
@@ -289,10 +292,24 @@ class _MathSessionPageState extends State<MathSessionPage> {
     _qs = List.generate(10, (_) => _gen.generate(widget.topic.id));
     _qStart = DateTime.now();
     _sessionStart = DateTime.now();
+    _startTimer();
     WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
   }
 
+  void _startTimer() {
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return;
+      if (_secondsLeft > 0) {
+        setState(() => _secondsLeft--);
+      } else {
+        _timer?.cancel();
+        _finish(); // Time's up!
+      }
+    });
+  }
+
   @override void dispose() {
+    _timer?.cancel();
     _answerCtrl.dispose();
     _focus.dispose();
     super.dispose();
@@ -328,6 +345,7 @@ class _MathSessionPageState extends State<MathSessionPage> {
   }
 
   Future<void> _finish() async {
+    _timer?.cancel();
     setState(() { _finished = true; _saving = true; });
     final total = _times.fold(0, (a, b) => a + b);
     final avg = _times.isEmpty ? 0 : total ~/ _times.length;
@@ -350,7 +368,13 @@ class _MathSessionPageState extends State<MathSessionPage> {
         : _flash == 'wrong' ? Colors.red : Colors.grey;
     return Scaffold(
       appBar: AppBar(
-        title: Text('${widget.topic.name} · ${_idx + 1}/10'),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${widget.topic.name} · ${_idx + 1}/10'),
+            Text('Time: ${_secondsLeft ~/ 60}:${(_secondsLeft % 60).toString().padLeft(2, '0')}', style: TextStyle(color: _secondsLeft < 60 ? Colors.red : Colors.green, fontSize: 12)),
+          ],
+        ),
         actions: [
           Padding(padding: const EdgeInsets.only(right: 12),
             child: Center(child: Text('✓ $_correct', style: const TextStyle(fontSize: 14)))),

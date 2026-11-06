@@ -87,7 +87,9 @@ class _CredsPageState extends State<CredsPage> {
                     ));
                 })),
       ]),
-      floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'creds_page_fab',
+        onPressed: _add, child: const Icon(Icons.add)),
     );
   }
 }

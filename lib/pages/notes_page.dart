@@ -229,7 +229,9 @@ class _NotesPageState extends State<NotesPage> {
                 })),
       ]),
       floatingActionButton: FloatingActionButton(
-        heroTag: 'notes_fab',onPressed: _showAddMenu, child: const Icon(Icons.add)),
+        heroTag: 'notes_page_fab',
+        
+        onPressed: _showAddMenu, child: const Icon(Icons.add)),
     );
   }
 }

@@ -7,11 +7,9 @@ import '../notification_helper.dart';
 import '../stats_page.dart';
 
 class TasksPage extends StatefulWidget {
-  final ThemeMode mode;
-  final VoidCallback onToggleMode;
   final VoidCallback? onRefreshAll;
   final VoidCallback? onNavigateToMath;
-  const TasksPage({super.key, required this.mode, required this.onToggleMode,
+  const TasksPage({super.key,
     this.onRefreshAll, this.onNavigateToMath});
   @override State<TasksPage> createState() => TasksPageState();
 }
@@ -156,8 +154,6 @@ class TasksPageState extends State<TasksPage> {
             onPressed: () => setState(() => _showSkipped = !_showSkipped)),
         IconButton(icon: const Icon(Icons.insights), tooltip: 'My Progress',
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatsPage()))),
-        IconButton(icon: Icon(widget.mode == ThemeMode.dark ? Icons.light_mode : Icons.dark_mode),
-          onPressed: widget.onToggleMode),
         IconButton(icon: const Icon(Icons.calendar_month), onPressed: _pickDate),
       ]),
       body: Column(children: [
@@ -249,7 +245,9 @@ class TasksPageState extends State<TasksPage> {
                 }))
       ]),
       floatingActionButton: FloatingActionButton(
-        heroTag: 'tasks_fab',onPressed: () => _openSheet(), child: const Icon(Icons.add)),
+        heroTag: 'tasks_page_fab',
+        
+        onPressed: () => _openSheet(), child: const Icon(Icons.add)),
     );
   }
 }

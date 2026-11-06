@@ -93,7 +93,9 @@ class _WatchPageState extends State<WatchPage> {
                     ));
                 })),
       ]),
-      floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'watch_page_fab',
+        onPressed: _add, child: const Icon(Icons.add)),
     );
   }
 }

@@ -744,4 +744,382 @@ class DB {
     int ptsEarned = totalSets * 2;
     await addXpAndPoints(xpEarned, ptsEarned);
   }
+  // ---------- TRANSACTIONS ----------
+  static Future<void> addTransaction(double amount, String type, String category, String? note, String date) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY AUTOINCREMENT, amount REAL NOT NULL, type TEXT NOT NULL, category TEXT NOT NULL, note TEXT, date TEXT NOT NULL)');
+      await d.insert('transactions', {'amount': amount, 'type': type, 'category': category, 'note': note, 'date': date});
+    } catch (e) {}
+  }
+
+  static Future<void> updateTransaction(int id, double amount, String type, String category, String? note, String date) async {
+    try {
+      final d = await db;
+      await d.update('transactions', {'amount': amount, 'type': type, 'category': category, 'note': note, 'date': date}, where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<void> deleteTransaction(int id) async {
+    try {
+      await (await db).delete('transactions', where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> getTransactions() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY AUTOINCREMENT, amount REAL NOT NULL, type TEXT NOT NULL, category TEXT NOT NULL, note TEXT, date TEXT NOT NULL)');
+      return await d.query('transactions', orderBy: 'date DESC, id DESC');
+    } catch (e) { return []; }
+  }
+
+  // ---------- BUDGETS ----------
+  static Future<void> setBudget(String category, double limit, String month) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS budgets(id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT, limit_amount REAL, month TEXT, UNIQUE(category, month))');
+      await d.insert('budgets', {'category': category, 'limit_amount': limit, 'month': month}, conflictAlgorithm: ConflictAlgorithm.replace);
+    } catch (e) {}
+  }
+
+  static Future<Map<String, double>> getBudgets(String month) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS budgets(id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT, limit_amount REAL, month TEXT, UNIQUE(category, month))');
+      final rows = await d.query('budgets', where: 'month = ?', whereArgs: [month]);
+      return {for (var r in rows) r['category'] as String: (r['limit_amount'] as num).toDouble()};
+    } catch (e) { return {}; }
+  }
+
+  // ---------- HABITS ----------
+  static Future<void> addHabit(String name) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS habits(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)');
+      await d.insert('habits', {'name': name});
+    } catch (e) {}
+  }
+
+  static Future<void> deleteHabit(int id) async {
+    try {
+      final d = await db;
+      await d.delete('habits', where: 'id = ?', whereArgs: [id]);
+      await d.delete('habit_logs', where: 'habit_id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> getHabits() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS habits(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)');
+      return await d.query('habits');
+    } catch (e) { return []; }
+  }
+
+  static Future<Set<String>> getHabitLogs(String month) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS habit_logs(habit_id INTEGER, date TEXT, PRIMARY KEY(habit_id, date))');
+      final rows = await d.query('habit_logs', where: 'date LIKE ?', whereArgs: ['$month%']);
+      return rows.map((r) => '${r['habit_id']}_${r['date']}').toSet();
+    } catch (e) { return {}; }
+  }
+
+  static Future<void> toggleHabit(int habitId, String date) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS habit_logs(habit_id INTEGER, date TEXT, PRIMARY KEY(habit_id, date))');
+      final existing = await d.query('habit_logs', where: 'habit_id = ? AND date = ?', whereArgs: [habitId, date]);
+      if (existing.isEmpty) {
+        await d.insert('habit_logs', {'habit_id': habitId, 'date': date});
+      } else {
+        await d.delete('habit_logs', where: 'habit_id = ? AND date = ?', whereArgs: [habitId, date]);
+      }
+    } catch (e) {}
+  }
+
+  // ---------- DIARY ----------
+  static Future<void> addDiaryEntry(String content) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS diary(id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT, date TEXT)');
+      await d.insert('diary', {'content': content, 'date': DateTime.now().toIso8601String()});
+    } catch (e) {}
+  }
+
+  static Future<void> deleteDiaryEntry(int id) async {
+    try {
+      await (await db).delete('diary', where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> getDiaryEntries() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS diary(id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT, date TEXT)');
+      return await d.query('diary', orderBy: 'date DESC');
+    } catch (e) { return []; }
+  }
+
+  // ---------- SKILL TRACKER ----------
+  static Future<void> addSkill(String name, int totalLessons) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS skills(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, total_lessons INTEGER, completed_lessons INTEGER DEFAULT 0, created_at TEXT)');
+      await d.insert('skills', {'name': name, 'total_lessons': totalLessons, 'completed_lessons': 0, 'created_at': fmtDate(DateTime.now())});
+    } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> getSkills() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS skills(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, total_lessons INTEGER, completed_lessons INTEGER DEFAULT 0, created_at TEXT)');
+      return await d.query('skills', orderBy: 'id DESC');
+    } catch (e) { return []; }
+  }
+
+  static Future<void> deleteSkill(int id) async {
+    try {
+      final d = await db;
+      await d.delete('skills', where: 'id = ?', whereArgs: [id]);
+      await d.delete('skill_logs', where: 'skill_id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<void> incrementSkillProgress(int id) async {
+    try {
+      final d = await db;
+      final rows = await d.query('skills', where: 'id = ?', whereArgs: [id]);
+      if (rows.isNotEmpty) {
+        int completed = (rows.first['completed_lessons'] as int) + 1;
+        int total = rows.first['total_lessons'] as int;
+        if (completed > total) completed = total;
+        await d.update('skills', {'completed_lessons': completed}, where: 'id = ?', whereArgs: [id]);
+      }
+    } catch (e) {}
+  }
+
+  static Future<void> addSkillLog(int skillId, String note) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS skill_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, skill_id INTEGER, note TEXT, date TEXT)');
+      await d.insert('skill_logs', {'skill_id': skillId, 'note': note, 'date': DateTime.now().toIso8601String()});
+    } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> getSkillLogs(int skillId) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS skill_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, skill_id INTEGER, note TEXT, date TEXT)');
+      return await d.query('skill_logs', where: 'skill_id = ?', whereArgs: [skillId], orderBy: 'date DESC');
+    } catch (e) { return []; }
+  }
+
+  static Future<void> deleteWorkoutLog(int id) async {
+    try { await (await db).delete('workout_logs', where: 'id = ?', whereArgs: [id]); } catch (e) {}
+  }
+
+  static Future<void> updateWorkoutLog(int id, double weight, int reps, int sets) async {
+    try {
+      await (await db).update('workout_logs', {'weight': weight, 'reps': reps, 'sets': sets}, where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  // ---------- WORKOUT PLANS ----------
+  static Future<void> addExerciseToPlan(int dayOfWeek, String exercise) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_plans(id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER, exercise TEXT)');
+      await d.insert('workout_plans', {'day_of_week': dayOfWeek, 'exercise': exercise});
+    } catch (e) {}
+  }
+
+  static Future<void> removeExerciseFromPlan(int id) async {
+    try { await (await db).delete('workout_plans', where: 'id = ?', whereArgs: [id]); } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> getPlanForDay(int dayOfWeek) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_plans(id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER, exercise TEXT)');
+      return await d.query('workout_plans', where: 'day_of_week = ?', whereArgs: [dayOfWeek], orderBy: 'id ASC');
+    } catch (e) { return []; }
+  }
+
+  static Future<List<Map<String, dynamic>>> getAllPlans() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_plans(id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER, exercise TEXT)');
+      return await d.query('workout_plans', orderBy: 'day_of_week ASC, id ASC');
+    } catch (e) { return []; }
+  }
+
+  // ---------- FOCUS SESSIONS ----------
+  static Future<void> addFocusSession(int minutes, String taskName) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS focus_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, minutes INTEGER, task_name TEXT, date TEXT)');
+      await d.insert('focus_sessions', {'minutes': minutes, 'task_name': taskName, 'date': fmtDate(DateTime.now())});
+    } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> getTodayFocusSessions() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS focus_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, minutes INTEGER, task_name TEXT, date TEXT)');
+      return await d.query('focus_sessions', where: 'date = ?', whereArgs: [fmtDate(DateTime.now())], orderBy: 'id DESC');
+    } catch (e) { return []; }
+  }
+
+  // ---------- BILLS & GROCERIES ----------
+  static Future<void> addBill(String name, double amount, String dueDate) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS bills(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, amount REAL, due_date TEXT, is_paid INTEGER DEFAULT 0)');
+      await d.insert('bills', {'name': name, 'amount': amount, 'due_date': dueDate, 'is_paid': 0});
+    } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> getBills() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS bills(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, amount REAL, due_date TEXT, is_paid INTEGER DEFAULT 0)');
+      return await d.query('bills', orderBy: 'is_paid ASC, due_date ASC');
+    } catch (e) { return []; }
+  }
+
+  static Future<void> markBillPaid(int id, String name, double amount) async {
+    try {
+      final d = await db;
+      await d.update('bills', {'is_paid': 1}, where: 'id = ?', whereArgs: [id]);
+      // Auto-log to Expenses
+      await d.insert('transactions', {
+        'amount': amount, 'type': 'expense', 'category': 'Bills', 
+        'note': name, 'date': fmtDate(DateTime.now())
+      });
+    } catch (e) {}
+  }
+
+  static Future<void> deleteBill(int id) async {
+    try { await (await db).delete('bills', where: 'id = ?', whereArgs: [id]); } catch (e) {}
+  }
+
+
+  // ---------- ADVANCED GROCERIES ----------
+  static Future<void> addGrocery(String name, double qty, String unit, double price) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS groceries(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, qty REAL, price REAL, is_bought INTEGER DEFAULT 0, bought_date TEXT)');
+      await d.insert('groceries', {'name': name, 'qty': qty, 'unit': unit, 'price': price, 'is_bought': 0});
+    } catch (e) {}
+  }
+
+  static Future<void> updateGrocery(int id, String name, double qty, String unit, double price) async {
+    try {
+      await (await db).update('groceries', {'name': name, 'qty': qty, 'unit': unit, 'price': price}, where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<void> deleteGrocery(int id) async {
+    try { await (await db).delete('groceries', where: 'id = ?', whereArgs: [id]); } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> getGroceries() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS groceries(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, qty REAL, price REAL, is_bought INTEGER DEFAULT 0, bought_date TEXT)');
+      // Migration: add columns if they exist on an old schema
+      try { await d.execute('ALTER TABLE groceries ADD COLUMN qty REAL DEFAULT 1'); } catch (_) {}
+      try { await d.execute('ALTER TABLE groceries ADD COLUMN price REAL DEFAULT 0'); } catch (_) {}
+      try { await d.execute('ALTER TABLE groceries ADD COLUMN bought_date TEXT'); } catch (_) {}
+      try { await d.execute("ALTER TABLE groceries ADD COLUMN unit TEXT DEFAULT 'pcs'"); } catch (_) {}
+      return await d.query('groceries', orderBy: 'is_bought ASC, id DESC');
+    } catch (e) { return []; }
+  }
+
+  static Future<void> toggleGrocery(int id, bool isBought) async {
+    try {
+      final d = await db;
+      final date = isBought ? fmtDate(DateTime.now()) : null;
+      await d.update('groceries', {'is_bought': isBought ? 1 : 0, 'bought_date': date}, where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<void> clearBoughtGroceries() async {
+    try { await (await db).delete('groceries', where: 'is_bought = 1'); } catch (e) {}
+  }
+
+  // Get last bought price to compare
+  static Future<double?> getLastPrice(String name) async {
+    try {
+      final d = await db;
+      final rows = await d.query('groceries', where: 'name = ? AND is_bought = 1', whereArgs: [name], orderBy: 'id DESC', limit: 1);
+      return rows.isEmpty ? null : (rows.first['price'] as num).toDouble();
+    } catch (e) { return null; }
+  }
+
+  // Repeat items from a previous month
+  static Future<int> repeatLastMonthGroceries() async {
+    try {
+      final d = await db;
+      // Find all bought items from the previous calendar month
+      final now = DateTime.now();
+      final lastMonth = DateTime(now.year, now.month - 1, 1);
+      final lastMonthStr = '${lastMonth.year}-${lastMonth.month.toString().padLeft(2, '0')}%';
+
+      final rows = await d.query('groceries', where: 'is_bought = 1 AND bought_date LIKE ?', whereArgs: [lastMonthStr]);
+      
+      // Prevent duplicates if the item is already in the current list
+      final current = await d.query('groceries', where: 'is_bought = 0');
+      final currentNames = current.map((c) => c['name'] as String).toSet();
+      
+      int added = 0;
+      for (var row in rows) {
+        if (!currentNames.contains(row['name'])) {
+          await d.insert('groceries', {
+            'name': row['name'], 'qty': row['qty'], 'price': row['price'], 'is_bought': 0
+          });
+          added++;
+        }
+      }
+      return added;
+    } catch (e) { return 0; }
+  }
+
+  // ---------- PANTRY & GROCERY SPEND ----------
+  static Future<double> getGrocerySpend(String month) async {
+    try {
+      final d = await db;
+      final rows = await d.rawQuery("SELECT SUM(qty * price) as total FROM groceries WHERE bought_date LIKE ?", ['$month%']);
+      return (rows.first['total'] as num?)?.toDouble() ?? 0.0;
+    } catch (e) { return 0.0; }
+  }
+
+  static Future<void> addPantryItem(String name, double qty, String unit) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS pantry(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, qty REAL, unit TEXT)');
+      await d.insert('pantry', {'name': name, 'qty': qty, 'unit': unit});
+    } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> getPantry() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS pantry(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, qty REAL, unit TEXT)');
+      return await d.query('pantry', orderBy: 'name ASC');
+    } catch (e) { return []; }
+  }
+
+  static Future<void> updatePantryQty(int id, double newQty) async {
+    try {
+      final d = await db;
+      if (newQty <= 0) {
+        await d.delete('pantry', where: 'id = ?', whereArgs: [id]);
+      } else {
+        await d.update('pantry', {'qty': newQty}, where: 'id = ?', whereArgs: [id]);
+      }
+    } catch (e) {}
+  }
 }

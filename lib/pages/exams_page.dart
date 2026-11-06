@@ -67,7 +67,9 @@ class _ExamsPageState extends State<ExamsPage> {
                   ));
               }),
       floatingActionButton: FloatingActionButton(
-        heroTag: 'exams_fab',onPressed: _add, child: const Icon(Icons.add)),
+        heroTag: 'exams_page_fab',
+        
+        onPressed: _add, child: const Icon(Icons.add)),
     );
   }
 }

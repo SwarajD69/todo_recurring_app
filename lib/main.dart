@@ -8,6 +8,9 @@ import 'notification_helper.dart';
 import 'encryption_helper.dart';
 import 'settings_page.dart';
 import 'pages/dashboard_page.dart';
+import 'pages/lock_screen.dart';
+import 'pin_helper.dart';
+import 'pages/onboarding_page.dart';
 import 'pages/tasks_page.dart';
 import 'pages/notes_page.dart';
 import 'pages/mocks_page.dart';
@@ -15,9 +18,18 @@ import 'pages/exams_page.dart';
 import 'pages/watch_page.dart';
 import 'pages/creds_page.dart';
 import 'pages/dashboard_page.dart';
+import 'pages/lock_screen.dart';
+import 'pin_helper.dart';
+import 'pages/onboarding_page.dart';
 import 'pages/tasks_page.dart';
 import 'pages/math_page.dart';
 import 'pages/workout_page.dart';
+import 'pages/expense_page.dart';
+import 'pages/skill_page.dart';
+import 'pages/pomodoro_page.dart';
+import 'pages/bills_page.dart';
+import 'pages/habit_page.dart';
+import 'pages/diary_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,10 +51,21 @@ class TodoApp extends StatefulWidget {
 
 class _TodoAppState extends State<TodoApp> {
   ThemeMode _mode = ThemeMode.system;
+  bool _checkingOnboard = true;
+  bool _onboarded = false;
   @override
   void initState() {
     super.initState();
     _load();
+    _checkOnboard();
+  }
+
+  Future<void> _checkOnboard() async {
+    final sp = await SharedPreferences.getInstance();
+    setState(() {
+      _onboarded = sp.getBool('onboarded') ?? false;
+      _checkingOnboard = false;
+    });
   }
 
   Future<void> _load() async {
@@ -86,7 +109,11 @@ class _TodoAppState extends State<TodoApp> {
       brightness: Brightness.dark,
     ),
     themeMode: _mode,
-    home: MainShell(mode: _mode, onToggleMode: _toggle),
+    home: _checkingOnboard
+        ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+        : _onboarded
+            ? MainShell(mode: _mode, onToggleMode: _toggle)
+            : OnboardingPage(onComplete: () => setState(() => _onboarded = true)),
   );
 }
 
@@ -101,7 +128,6 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _index = 0;
   int _refreshKey = 0;
-  bool _credsUnlocked = false;
 
   @override
   void initState() {
@@ -113,12 +139,11 @@ class _MainShellState extends State<MainShell> {
 
   void _refreshAll() => setState(() {
     _refreshKey++;
-    _credsUnlocked = false;
   });
 
   Future<void> _onTabSelected(int i) async {
     if (i == 1) _globalTasksKey.currentState?.refresh();
-    if (i == 8 && !_credsUnlocked) {
+    if (i == 14) {
       final enabled = await PinHelper.isEnabled();
       if (enabled) {
         final pin = await _askPin();
@@ -130,7 +155,6 @@ class _MainShellState extends State<MainShell> {
                 .showSnackBar(const SnackBar(content: Text('Wrong PIN')));
           return;
         }
-        _credsUnlocked = true;
       }
     }
     setState(() => _index = i);
@@ -170,20 +194,28 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext c) {
     final pages = [
-      DashboardPage(onNavigateToTasks: () => _onTabSelected(1)),
-      TasksPage(
-        key: _globalTasksKey,
+      DashboardPage(
+        onNavigateTab: _onTabSelected,
         mode: widget.mode,
         onToggleMode: widget.onToggleMode,
+      ),
+      TasksPage(
+        key: _globalTasksKey,
         onRefreshAll: _refreshAll,
         onNavigateToMath: () => _onTabSelected(4),
       ),
       const NotesPage(),
       const MocksPage(),
       const MathPage(),
-      const WorkoutPage(),
+      WorkoutPage(),
+      const ExpensePage(),
+      const HabitPage(),
+      const DiaryPage(),
+      const SkillPage(),
+      const PomodoroPage(),
       const ExamsPage(),
       const WatchPage(),
+      const BillsPage(),
       const CredsPage(),
     ];
     return Scaffold(
@@ -218,9 +250,21 @@ class _MainShellState extends State<MainShell> {
             _drawerTile(c, Icons.quiz_outlined, 'Mocks', 3),
             _drawerTile(c, Icons.calculate_outlined, 'Math', 4),
             _drawerTile(c, Icons.fitness_center, 'Workout', 5),
-            _drawerTile(c, Icons.school_outlined, 'Exams', 6),
-            _drawerTile(c, Icons.movie_outlined, 'Watch', 7),
-            _drawerTile(c, Icons.key_outlined, 'Creds', 8),
+            _drawerTile(c, Icons.account_balance_wallet_outlined, 'Expenses', 6),
+            _drawerTile(c, Icons.check_circle_outline, 'Habits', 7),
+            _drawerTile(c, Icons.book_outlined, 'Diary', 8),
+            _drawerTile(c, Icons.auto_stories, 'Skills', 9),
+            _drawerTile(c, Icons.timer_outlined, 'Focus Timer', 10),
+            _drawerTile(c, Icons.school_outlined, 'Exams', 11),
+            _drawerTile(c, Icons.movie_outlined, 'Watch', 12),
+            _drawerTile(c, Icons.receipt_long, 'Bills & Groceries', 13),
+            _drawerTile(c, Icons.key_outlined, 'Creds', 14),
+            const Divider(),
+            ListTile(
+              leading: Icon(widget.mode == ThemeMode.dark ? Icons.light_mode : Icons.dark_mode),
+              title: Text(widget.mode == ThemeMode.dark ? 'Light Mode' : 'Dark Mode'),
+              onTap: widget.onToggleMode,
+            ),
             const Divider(),
             ListTile(
               leading: const Icon(Icons.settings),
