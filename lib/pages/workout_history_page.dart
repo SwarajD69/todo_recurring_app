@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../db.dart';
+import '../models.dart';
 
 class WorkoutHistoryPage extends StatefulWidget {
   const WorkoutHistoryPage({super.key});
@@ -17,111 +18,98 @@ class _WorkoutHistoryPageState extends State<WorkoutHistoryPage> {
     if (mounted) setState(() => _loading = true);
     try {
       final logs = await DB.getWorkoutLogs();
-      final Map<String, List<Map<String, dynamic>>> grouped = {};
-      for (var log in logs) grouped.putIfAbsent(log['date'] as String, () => []).add(log);
-      setState(() { _grouped = grouped; _loading = false; });
-    } catch (e) { if (mounted) setState(() => _loading = false); }
+      final Map<String, List<Map<String, dynamic>>> g = {};
+      for (var l in logs) g.putIfAbsent(l['date'] as String, () => []).add(l);
+      _grouped = g;
+    } catch (e) {}
+    if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _deleteLog(int id) async {
-    await DB.deleteWorkoutLog(id);
-    _load();
+  Future<void> _delete(int id) async {
+    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Delete Log?'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.red), onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+      ],
+    ));
+    if (ok == true) { await DB.deleteWorkoutLog(id); _load(); }
   }
 
-  Future<void> _editLog(Map<String, dynamic> log) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context, isScrollControlled: true,
-      builder: (_) => EditWorkoutSheet(log: log),
-    );
-    if (saved == true) _load();
+  Future<void> _edit(Map<String, dynamic> log) async {
+    final w = TextEditingController(text: '${log['weight']}');
+    final r = TextEditingController(text: '${log['reps']}');
+    final s = TextEditingController(text: '${log['sets']}');
+    final d = TextEditingController(text: '${log['distance']}');
+    final t = TextEditingController(text: '${log['duration']}');
+
+    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      title: Text('Edit ${log['exercise']}'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: w, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Weight (kg)')),
+        TextField(controller: r, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Reps')),
+        TextField(controller: s, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Sets')),
+        TextField(controller: d, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Distance (km)')),
+        TextField(controller: t, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration (mins)')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
+      ],
+    ));
+
+    if (ok == true) {
+      await DB.updateWorkoutLog(log['id'], 
+        double.tryParse(w.text), int.tryParse(r.text), int.tryParse(s.text),
+        distance: double.tryParse(d.text), duration: int.tryParse(t.text));
+      _load();
+    }
+  }
+
+  String _header(String ds) {
+    if (ds == fmtDate(DateTime.now())) return 'Today';
+    if (ds == fmtDate(DateTime.now().subtract(const Duration(days: 1)))) return 'Yesterday';
+    return DateFormat('EEEE, d MMM').format(DateTime.parse(ds));
   }
 
   @override Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Workout History')),
       body: _loading ? const Center(child: CircularProgressIndicator())
-        : _grouped.isEmpty ? const Center(child: Text('No workout logs found.', style: TextStyle(color: Colors.grey)))
-        : ListView.builder(
-            padding: const EdgeInsets.all(12),
-            itemCount: _grouped.length,
-            itemBuilder: (context, i) {
-              final date = _grouped.keys.elementAt(i);
-              final logs = _grouped[date]!;
-              
-              // Day Analysis
-              double totalVolume = 0;
-              int totalSets = 0;
-              for (var l in logs) {
-                totalSets += (l['sets'] as int);
-                totalVolume += (l['weight'] as num) * (l['reps'] as int) * (l['sets'] as int);
-              }
+        : _grouped.isEmpty ? const Center(child: Text('No workouts logged yet.', style: TextStyle(color: Colors.grey)))
+        : ListView(padding: const EdgeInsets.all(12), children: _grouped.entries.map((e) {
+            double vol = 0;
+            for (var l in e.value) vol += ((l['weight'] as num? ?? 0) * (l['reps'] as int? ?? 0) * (l['sets'] as int? ?? 0)).toDouble();
+            return Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: ExpansionTile(
+                title: Text(_header(e.key), style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('${e.value.length} exercises · ${vol.toStringAsFixed(0)} kg volume'),
+                children: e.value.map((log) {
+                  final w = (log['weight'] as num? ?? 0).toDouble();
+                  final r = log['reps'] as int? ?? 0;
+                  final s = log['sets'] as int? ?? 0;
+                  final d = (log['distance'] as num? ?? 0).toDouble();
+                  final t = log['duration'] as int? ?? 0;
+                  String detail = '';
+                  if (d > 0 && t > 0) detail = '${d}km in ${t}mins';
+                  else if (t > 0 && w == 0) detail = '${t}s';
+                  else if (w > 0) detail = '$s sets × $r reps @ ${w}kg';
+                  else if (r > 0) detail = '$s sets × $r reps';
+                  else detail = 'Logged';
 
-              return Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                child: ExpansionTile(
-                  title: Text(date, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('$totalSets Sets · ${totalVolume.toStringAsFixed(0)} kg Volume', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                  children: logs.map((log) {
-                    return ListTile(
-                      dense: true,
-                      title: Text(log['exercise'], style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('${log['sets']}x${log['reps']} @ ${log['weight']}kg'),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        IconButton(icon: const Icon(Icons.edit, size: 18), onPressed: () => _editLog(log)),
-                        IconButton(icon: const Icon(Icons.delete, size: 18, color: Colors.red), onPressed: () => _deleteLog(log['id'])),
-                      ]),
-                    );
-                  }).toList(),
-                ),
-              );
-            },
-          ),
-    );
-  }
-}
-
-class EditWorkoutSheet extends StatefulWidget {
-  final Map<String, dynamic> log;
-  const EditWorkoutSheet({super.key, required this.log});
-  @override State<EditWorkoutSheet> createState() => _EditWorkoutSheetState();
-}
-
-class _EditWorkoutSheetState extends State<EditWorkoutSheet> {
-  late TextEditingController _weight, _reps, _sets;
-
-  @override void initState() {
-    super.initState();
-    _weight = TextEditingController(text: '${widget.log['weight']}');
-    _reps = TextEditingController(text: '${widget.log['reps']}');
-    _sets = TextEditingController(text: '${widget.log['sets']}');
-  }
-
-  Future<void> _save() async {
-    await DB.updateWorkoutLog(
-      widget.log['id'],
-      double.tryParse(_weight.text) ?? 0,
-      int.tryParse(_reps.text) ?? 0,
-      int.tryParse(_sets.text) ?? 0,
-    );
-    if (mounted) Navigator.pop(context, true);
-  }
-
-  @override Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Edit ${widget.log['exercise']}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 16),
-        Row(children: [
-          Expanded(child: TextField(controller: _weight, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Weight (kg)', border: OutlineInputBorder()))),
-          const SizedBox(width: 8),
-          Expanded(child: TextField(controller: _reps, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Reps', border: OutlineInputBorder()))),
-          const SizedBox(width: 8),
-          Expanded(child: TextField(controller: _sets, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Sets', border: OutlineInputBorder()))),
-        ]),
-        const SizedBox(height: 24),
-        FilledButton(onPressed: _save, child: const Text('Update Log')),
-      ]),
+                  return ListTile(
+                    dense: true, leading: const Icon(Icons.fitness_center, size: 18),
+                    title: Text(log['exercise']), subtitle: Text(detail, style: const TextStyle(fontSize: 12)),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(icon: const Icon(Icons.edit, size: 18), onPressed: () => _edit(log)),
+                      IconButton(icon: const Icon(Icons.delete, size: 18, color: Colors.red), onPressed: () => _delete(log['id'])),
+                    ]),
+                  );
+                }).toList(),
+              ),
+            );
+          }).toList()),
     );
   }
 }

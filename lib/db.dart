@@ -81,6 +81,7 @@ class DB {
         }
         if (oldV < 10) {
           await d.execute('CREATE TABLE IF NOT EXISTS math_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL, total_questions INTEGER NOT NULL, correct INTEGER NOT NULL, total_time_ms INTEGER NOT NULL, avg_time_ms INTEGER NOT NULL, session_date TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT NOT NULL)');
+    await d.execute('CREATE TABLE IF NOT EXISTS math_session_details(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER, question TEXT, correct_answer TEXT, user_answer TEXT, is_correct INTEGER, time_ms INTEGER)');
         }
         if (oldV < 11) {
           await d.execute('CREATE TABLE IF NOT EXISTS user_profile(id INTEGER PRIMARY KEY, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT)');
@@ -537,15 +538,36 @@ class DB {
   static Future<int> insertMathSession({
     required String topic, required int totalQuestions, required int correct,
     required int totalTimeMs, required int avgTimeMs, required DateTime startedAt,
+    required List<Map<String, dynamic>> questionLogs,
   }) async {
+    final d = await db;
+    try { await d.execute('CREATE TABLE IF NOT EXISTS math_session_details(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER, question TEXT, correct_answer TEXT, user_answer TEXT, is_correct INTEGER, time_ms INTEGER)'); } catch (_) {}
     final now = DateTime.now();
-    return (await db).insert('math_sessions', {
+    final sessionId = await d.insert('math_sessions', {
       'topic': topic, 'total_questions': totalQuestions, 'correct': correct,
       'total_time_ms': totalTimeMs, 'avg_time_ms': avgTimeMs,
       'session_date': fmtDate(now),
       'started_at': startedAt.toIso8601String(),
       'finished_at': now.toIso8601String(),
     });
+    for (var log in questionLogs) {
+      try {
+        await d.insert('math_session_details', {
+          'session_id': sessionId, 'question': log['question'],
+          'correct_answer': log['correct'], 'user_answer': log['user'],
+          'is_correct': log['isCorrect'] ? 1 : 0, 'time_ms': log['timeMs'],
+        });
+      } catch (e) { print('detail insert error: \$e'); }
+    }
+    return sessionId;
+  }
+
+  static Future<List<Map<String, dynamic>>> getMathSessionDetails(int sessionId) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS math_session_details(id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER, question TEXT, correct_answer TEXT, user_answer TEXT, is_correct INTEGER, time_ms INTEGER)');
+      return await d.query('math_session_details', where: 'session_id = ?', whereArgs: [sessionId], orderBy: 'id ASC');
+    } catch (e) { return []; }
   }
 
   static Future<List<Map<String, dynamic>>> allMathSessions() async =>
@@ -659,34 +681,9 @@ class DB {
     }
   }
 
-  static Future<List<Map<String, dynamic>>> getWorkoutLogs() async {
-    try {
-      final d = await db;
-      await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, exercise TEXT NOT NULL, weight REAL NOT NULL, reps INTEGER NOT NULL, sets INTEGER NOT NULL)');
-      return (await d.query('workout_logs', orderBy: 'date DESC, id DESC'));
-    } catch (e) { return []; }
-  }
+    
   
-  static Future<Map<String, dynamic>?> getLastLogForExercise(String exercise) async {
-    try {
-      final d = await db;
-      await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, exercise TEXT NOT NULL, weight REAL NOT NULL, reps INTEGER NOT NULL, sets INTEGER NOT NULL)');
-      final rows = await d.query('workout_logs', where: 'exercise = ?', whereArgs: [exercise], orderBy: 'id DESC', limit: 1);
-      return rows.isEmpty ? null : rows.first;
-    } catch (e) { return null; }
-  }
-
-  static Future<void> insertWorkoutLog(String exercise, double weight, int reps, int sets) async {
-    try {
-      final d = await db;
-      await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, exercise TEXT NOT NULL, weight REAL NOT NULL, reps INTEGER NOT NULL, sets INTEGER NOT NULL)');
-      final today = fmtDate(DateTime.now());
-      await d.insert('workout_logs', {
-        'date': today, 'exercise': exercise, 'weight': weight, 'reps': reps, 'sets': sets
-      });
-    } catch (e) { print("Insert workout error: \$e"); }
-  }
-
+  
   // ---------- SYSTEM HELPERS ----------
   static Future<void> addXpAndPoints(int xp, int points) async {
     final d = await db;
@@ -730,7 +727,7 @@ class DB {
     for (var log in session) {
       await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, exercise TEXT NOT NULL, weight REAL NOT NULL, reps INTEGER NOT NULL, sets INTEGER NOT NULL)');
       await d.insert('workout_logs', {
-        'date': fmtDate(DateTime.now()),
+        'date': fmtDate(DateTime.now()) + ' ' + DateTime.now().toIso8601String().substring(11, 16),
         'exercise': log['exercise'],
         'weight': log['weight'],
         'reps': log['reps'],
@@ -916,44 +913,15 @@ class DB {
     } catch (e) { return []; }
   }
 
-  static Future<void> deleteWorkoutLog(int id) async {
-    try { await (await db).delete('workout_logs', where: 'id = ?', whereArgs: [id]); } catch (e) {}
-  }
-
-  static Future<void> updateWorkoutLog(int id, double weight, int reps, int sets) async {
-    try {
-      await (await db).update('workout_logs', {'weight': weight, 'reps': reps, 'sets': sets}, where: 'id = ?', whereArgs: [id]);
-    } catch (e) {}
-  }
-
+  
+  
   // ---------- WORKOUT PLANS ----------
-  static Future<void> addExerciseToPlan(int dayOfWeek, String exercise) async {
-    try {
-      final d = await db;
-      await d.execute('CREATE TABLE IF NOT EXISTS workout_plans(id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER, exercise TEXT)');
-      await d.insert('workout_plans', {'day_of_week': dayOfWeek, 'exercise': exercise});
-    } catch (e) {}
-  }
 
   static Future<void> removeExerciseFromPlan(int id) async {
     try { await (await db).delete('workout_plans', where: 'id = ?', whereArgs: [id]); } catch (e) {}
   }
 
-  static Future<List<Map<String, dynamic>>> getPlanForDay(int dayOfWeek) async {
-    try {
-      final d = await db;
-      await d.execute('CREATE TABLE IF NOT EXISTS workout_plans(id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER, exercise TEXT)');
-      return await d.query('workout_plans', where: 'day_of_week = ?', whereArgs: [dayOfWeek], orderBy: 'id ASC');
-    } catch (e) { return []; }
-  }
 
-  static Future<List<Map<String, dynamic>>> getAllPlans() async {
-    try {
-      final d = await db;
-      await d.execute('CREATE TABLE IF NOT EXISTS workout_plans(id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER, exercise TEXT)');
-      return await d.query('workout_plans', orderBy: 'day_of_week ASC, id ASC');
-    } catch (e) { return []; }
-  }
 
   // ---------- FOCUS SESSIONS ----------
   static Future<void> addFocusSession(int minutes, String taskName) async {
@@ -1120,6 +1088,314 @@ class DB {
       } else {
         await d.update('pantry', {'qty': newQty}, where: 'id = ?', whereArgs: [id]);
       }
+    } catch (e) {}
+  }
+
+  // ---------- MATH ANALYTICS ----------
+  static Future<Map<String, dynamic>> getMathAllTimeStats() async {
+    try {
+      final d = await db;
+      final rows = await d.rawQuery('SELECT COALESCE(SUM(total_questions), 0) as q, COALESCE(SUM(correct), 0) as c, COUNT(*) as sessions FROM math_sessions');
+      final r = rows.first;
+      final q = (r['q'] as int?) ?? 0;
+      final c = (r['c'] as int?) ?? 0;
+      return {
+        'questions': q, 'correct': c, 'sessions': (r['sessions'] as int?) ?? 0,
+        'accuracy': q == 0 ? 0.0 : c * 100.0 / q,
+      };
+    } catch (e) { return {'questions': 0, 'correct': 0, 'sessions': 0, 'accuracy': 0.0}; }
+  }
+
+  static Future<List<Map<String, dynamic>>> getMathTopicBreakdown() async {
+    try {
+      final d = await db;
+      return await d.rawQuery('SELECT topic, SUM(total_questions) as q, SUM(correct) as c FROM math_sessions GROUP BY topic ORDER BY q DESC');
+    } catch (e) { return []; }
+  }
+
+  // ---------- AUTO CLEANUP ----------
+  static Future<void> pruneOldMathData() async {
+    try {
+      final d = await db;
+      final cutoff = fmtDate(DateTime.now().subtract(const Duration(days: 7)));
+      await d.delete('math_sessions', where: 'session_date < ?', whereArgs: [cutoff]);
+      await d.execute('DELETE FROM math_session_details WHERE session_id NOT IN (SELECT id FROM math_sessions)');
+    } catch (e) { print('Prune error: \$e'); }
+  }
+
+  // ---------- WORKOUT STREAK & PROFILE ----------
+
+
+
+  // ---------- WORKOUT STREAK & PROFILE ----------
+  
+  
+  
+  
+  
+  
+  // ---------- WORKOUT STATS & HISTORY ----------
+
+  // ---------- WORKOUT SECTION (CLEAN) ----------
+
+  static Future<void> addExerciseToPlan(int dayOfWeek, String exercise, String type) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_plans(id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER, exercise TEXT, type TEXT)');
+      await d.insert('workout_plans', {'day_of_week': dayOfWeek, 'exercise': exercise, 'type': type});
+    } catch (e) {}
+  }
+
+  
+  static Future<List<Map<String, dynamic>>> getPlanForDay(int dayOfWeek) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_plans(id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER, exercise TEXT, type TEXT DEFAULT "weight")');
+      final info = await d.rawQuery('PRAGMA table_info(workout_plans)');
+      if (!info.any((c) => c['name'] == 'type')) {
+        await d.execute('ALTER TABLE workout_plans ADD COLUMN type TEXT DEFAULT "weight"');
+      }
+      return await d.query('workout_plans', where: 'day_of_week = ?', whereArgs: [dayOfWeek], orderBy: 'id ASC');
+    } catch (e) { return []; }
+  }
+
+  static Future<List<Map<String, dynamic>>> getAllPlans() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_plans(id INTEGER PRIMARY KEY AUTOINCREMENT, day_of_week INTEGER, exercise TEXT, type TEXT DEFAULT "weight")');
+      final info = await d.rawQuery('PRAGMA table_info(workout_plans)');
+      if (!info.any((c) => c['name'] == 'type')) {
+        await d.execute('ALTER TABLE workout_plans ADD COLUMN type TEXT DEFAULT "weight"');
+      }
+      return await d.query('workout_plans', orderBy: 'day_of_week ASC, id ASC');
+    } catch (e) { return []; }
+  }
+
+  static Future<void> insertWorkoutLog(String exercise, double? weight, int? reps, int? sets, {double? distance, int? duration}) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, exercise TEXT, weight REAL, reps INTEGER, sets INTEGER, distance REAL, duration INTEGER)');
+      
+      final info = await d.rawQuery('PRAGMA table_info(workout_logs)');
+      final cols = info.map((c) => c['name'] as String).toList();
+      if (!cols.contains('distance')) await d.execute('ALTER TABLE workout_logs ADD COLUMN distance REAL DEFAULT 0');
+      if (!cols.contains('duration')) await d.execute('ALTER TABLE workout_logs ADD COLUMN duration INTEGER DEFAULT 0');
+      
+      await d.insert('workout_logs', {
+        'date': fmtDate(DateTime.now()) + ' ' + DateTime.now().toIso8601String().substring(11, 16),
+        'exercise': exercise,
+        'weight': weight ?? 0,
+        'reps': reps ?? 0,
+        'sets': sets ?? 0,
+        'distance': distance ?? 0,
+        'duration': duration ?? 0,
+      });
+      print('✅ Saved: ' + exercise);
+    } catch (e) { print('❌ Insert log error: ' + e.toString()); }
+  }
+
+  static Future<List<Map<String, dynamic>>> getWorkoutLogs() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS workout_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, exercise TEXT, weight REAL, reps INTEGER, sets INTEGER, distance REAL, duration INTEGER)');
+      return await d.query('workout_logs', orderBy: 'date DESC, id DESC');
+    } catch (e) { return []; }
+  }
+
+  static Future<Map<String, dynamic>?> getLastLogForExercise(String ex) async {
+    try {
+      final d = await db;
+      final rows = await d.query('workout_logs', where: 'exercise = ?', whereArgs: [ex], orderBy: 'id DESC', limit: 1);
+      return rows.isEmpty ? null : rows.first;
+    } catch (e) { return null; }
+  }
+
+  static Future<void> deleteWorkoutLog(int id) async {
+    try { await (await db).delete('workout_logs', where: 'id = ?', whereArgs: [id]); } catch (e) {}
+  }
+
+  static Future<void> updateWorkoutLog(int id, double? weight, int? reps, int? sets, {double? distance, int? duration}) async {
+    try {
+      final d = await db;
+      await d.update('workout_logs', {
+        'weight': weight ?? 0,
+        'reps': reps ?? 0,
+        'sets': sets ?? 0,
+        'distance': distance ?? 0,
+        'duration': duration ?? 0,
+      }, where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<Map<String, dynamic>> getWorkoutStats() async {
+    try {
+      final d = await db;
+      final thisMonth = DateFormat('yyyy-MM').format(DateTime.now());
+      final allTime = await d.rawQuery('SELECT COUNT(*) as sessions, COALESCE(SUM(weight * reps * sets), 0) as volume FROM workout_logs');
+      final monthRes = await d.rawQuery("SELECT COUNT(*) as sessions FROM workout_logs WHERE date LIKE ?", [thisMonth + '%']);
+      return {
+        'totalSessions': (allTime.first['sessions'] as int?) ?? 0,
+        'totalVolume': ((allTime.first['volume'] as num?) ?? 0).toDouble(),
+        'monthSessions': (monthRes.first['sessions'] as int?) ?? 0,
+      };
+    } catch (e) { return {'totalSessions': 0, 'totalVolume': 0.0, 'monthSessions': 0}; }
+  }
+
+  // ---------- PROFILE (BULLETPROOF) ----------
+  static Future<void> updateUserProfile(Map<String, dynamic> updates) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS user_profile(id INTEGER PRIMARY KEY, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT, days_per_week INTEGER, body_type TEXT, rank TEXT, xp INTEGER, points INTEGER)');
+      
+      final rows = await d.query('user_profile', limit: 1);
+      if (rows.isEmpty) {
+        final newRow = <String, dynamic>{
+          'id': 1, 'age': 26, 'gender': 'Male', 'height': 165.0, 'weight': 68.0,
+          'body_fat': 25.0, 'target_body_fat': 15.0,
+          'goal': 'Fat Loss (Cut)', 'diet_type': 'Natural',
+          'days_per_week': 3, 'body_type': 'Skinny',
+          'rank': 'E', 'xp': 0, 'points': 0,
+        };
+        newRow.addAll(updates);
+        final id = await d.insert('user_profile', newRow);
+        print('✅ Profile CREATED id=' + id.toString() + ' data=' + updates.toString());
+      } else {
+        final id = rows.first['id'];
+        final n = await d.update('user_profile', updates, where: 'id = ?', whereArgs: [id]);
+        print('✅ Profile UPDATED rows=' + n.toString() + ' id=' + id.toString() + ' data=' + updates.toString());
+      }
+    } catch (e) { print('❌ Profile update error: ' + e.toString()); }
+  }
+
+  // ---------- STREAK WITH GAP INFO ----------
+  static Future<Map<String, dynamic>> getStreakInfo() async {
+    try {
+      final logs = await getWorkoutLogs();
+      if (logs.isEmpty) return {'streak': 0, 'gapDays': -1, 'lastDate': null};
+      
+      Set<String> dates = logs.map((l) => l['date'] as String).toSet();
+      DateTime today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+      
+      // Find last workout date
+      DateTime? lastDate;
+      for (var i = 0; i < 365; i++) {
+        DateTime check = today.subtract(Duration(days: i));
+        if (dates.contains(fmtDate(check))) {
+          lastDate = check;
+          break;
+        }
+      }
+      
+      if (lastDate == null) return {'streak': 0, 'gapDays': -1, 'lastDate': null};
+      
+      int gapDays = today.difference(lastDate).inDays;
+      
+      // Count streak backwards from lastDate
+      int streak = 0;
+      DateTime cursor = lastDate;
+      while (dates.contains(fmtDate(cursor))) {
+        streak++;
+        cursor = cursor.subtract(const Duration(days: 1));
+      }
+      
+      return {
+        'streak': streak,
+        'gapDays': gapDays,
+        'lastDate': fmtDate(lastDate),
+      };
+    } catch (e) { return {'streak': 0, 'gapDays': -1, 'lastDate': null}; }
+  }
+
+  // ---------- EXERCISE PROGRESS & PRs ----------
+  static Future<List<Map<String, dynamic>>> getExerciseHistory(String exercise) async {
+    try {
+      final d = await db;
+      return await d.query('workout_logs', where: 'exercise = ?', whereArgs: [exercise], orderBy: 'date ASC');
+    } catch (e) { return []; }
+  }
+
+  static Future<double> getPersonalRecord(String exercise, String type) async {
+    try {
+      final d = await db;
+      if (type == 'weight') {
+        final rows = await d.rawQuery('SELECT MAX(weight) as pr FROM workout_logs WHERE exercise = ?', [exercise]);
+        return (rows.first['pr'] as num?)?.toDouble() ?? 0;
+      } else if (type == 'bodyweight') {
+        final rows = await d.rawQuery('SELECT MAX(reps) as pr FROM workout_logs WHERE exercise = ?', [exercise]);
+        return (rows.first['pr'] as num?)?.toDouble() ?? 0;
+      } else if (type == 'cardio') {
+        final rows = await d.rawQuery('SELECT MAX(distance) as pr FROM workout_logs WHERE exercise = ?', [exercise]);
+        return (rows.first['pr'] as num?)?.toDouble() ?? 0;
+      }
+      return 0;
+    } catch (e) { return 0; }
+  }
+
+  static Future<void> updateQuote(int id, String text, String? author) async {
+    try {
+      await (await db).update('quotes', {'text': text, 'author': author}, where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<void> updateHabit(int id, String name) async {
+    try { await (await db).update('habits', {'name': name}, where: 'id = ?', whereArgs: [id]); } catch (e) {}
+  }
+
+  static Future<int> getTotalHabitCheckins() async {
+    try {
+      final d = await db;
+      final rows = await d.rawQuery('SELECT COUNT(*) as total FROM habit_logs');
+      return (rows.first['total'] as int?) ?? 0;
+    } catch (e) { return 0; }
+  }
+
+  static Future<void> updateDiaryEntry(int id, String content, String mood) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS diary(id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT, date TEXT, mood TEXT)');
+      final info = await d.rawQuery('PRAGMA table_info(diary)');
+      if (!info.any((c) => c['name'] == 'mood')) {
+        await d.execute('ALTER TABLE diary ADD COLUMN mood TEXT DEFAULT "neutral"');
+      }
+      await d.update('diary', {'content': content, 'mood': mood}, where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<void> addDiaryEntryWithMood(String content, String mood) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS diary(id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT, date TEXT, mood TEXT)');
+      final info = await d.rawQuery('PRAGMA table_info(diary)');
+      if (!info.any((c) => c['name'] == 'mood')) {
+        await d.execute('ALTER TABLE diary ADD COLUMN mood TEXT DEFAULT "neutral"');
+      }
+      await d.insert('diary', {'content': content, 'date': DateTime.now().toIso8601String(), 'mood': mood});
+    } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> searchDiary(String query) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS diary(id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT, date TEXT, mood TEXT)');
+      return await d.query('diary', where: 'content LIKE ?', whereArgs: ['%' + query + '%'], orderBy: 'date DESC');
+    } catch (e) { return []; }
+  }
+
+  static Future<void> updateSkill(int id, String name, int totalLessons) async {
+    try {
+      await (await db).update('skills', {'name': name, 'total_lessons': totalLessons}, where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<void> deleteSkillLog(int id) async {
+    try {
+      await (await db).delete('skill_logs', where: 'id = ?', whereArgs: [id]);
+    } catch (e) {}
+  }
+
+  static Future<void> updateSkillLog(int id, String note) async {
+    try {
+      await (await db).update('skill_logs', {'note': note}, where: 'id = ?', whereArgs: [id]);
     } catch (e) {}
   }
 }

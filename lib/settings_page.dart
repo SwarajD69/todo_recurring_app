@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'usage_helper.dart';
 import 'pin_helper.dart';
 import 'backup_helper.dart';
-import 'usage_helper.dart';
 
 class SettingsPage extends StatefulWidget {
   final VoidCallback? onRefreshAll;
   const SettingsPage({super.key, this.onRefreshAll});
-  @override
-  State<SettingsPage> createState() => _SettingsPageState();
+  @override State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
@@ -16,75 +15,55 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _busy = false;
   int _dayCount = 1;
   int _streak = 1;
-  int _mathGoal = 15;
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
+  @override void initState() { super.initState(); _load(); }
 
   Future<void> _load() async {
     final enabled = await PinHelper.isEnabled();
     final day = await UsageHelper.dayCount();
     final streak = await UsageHelper.streak();
-    final sp = await SharedPreferences.getInstance();
-    final goal = sp.getInt('math_goal') ?? 15;
     if (!mounted) return;
     setState(() {
       _pinEnabled = enabled;
       _dayCount = day;
       _streak = streak;
-      _mathGoal = goal;
     });
   }
 
-  Future<String?> _askPin(String title) async {
-    final ctrl = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: TextInputType.number,
-          obscureText: true,
-          maxLength: 6,
-          autofocus: true,
-          decoration: const InputDecoration(
-              hintText: '••••', border: OutlineInputBorder()),
-        ),
+  Future<void> _togglePin(bool val) async {
+    if (val) {
+      final ctrl = TextEditingController();
+      final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+        title: const Text('Set New PIN'),
+        content: TextField(controller: ctrl, keyboardType: TextInputType.number, maxLength: 4, obscureText: true, decoration: const InputDecoration(hintText: 'Enter 4-digit PIN')),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, ctrl.text),
-              child: const Text('OK')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
         ],
-      ),
-    );
-  }
-
-  Future<void> _togglePin() async {
-    if (_pinEnabled) {
-      final pin = await _askPin('Enter current PIN to disable');
-      if (pin == null) return;
-      final ok = await PinHelper.verify(pin);
-      if (!ok) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Wrong PIN')));
-        }
-        return;
+      ));
+      if (ok == true && ctrl.text.length == 4) {
+        await PinHelper.setPin(ctrl.text);
+        setState(() => _pinEnabled = true);
       }
-      await PinHelper.disable();
-      await _load();
     } else {
-      final pin = await _askPin('Set a new PIN (4–6 digits)');
-      if (pin == null || pin.length < 4) return;
-      await PinHelper.setPin(pin);
-      await _load();
+      final ctrl = TextEditingController();
+      final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+        title: const Text('Disable PIN'),
+        content: TextField(controller: ctrl, keyboardType: TextInputType.number, maxLength: 4, obscureText: true, decoration: const InputDecoration(hintText: 'Enter current PIN')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Disable')),
+        ],
+      ));
+      if (ok == true) {
+        final valid = await PinHelper.verify(ctrl.text);
+        if (valid) {
+          await PinHelper.disable();
+          setState(() => _pinEnabled = false);
+        } else {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Wrong PIN')));
+        }
+      }
     }
   }
 
@@ -92,38 +71,21 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _busy = true);
     try {
       await BackupHelper.shareBackup();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Backup ready — pick a destination')));
-      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Backup ready — pick a destination')));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Export failed: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Export failed: $e')));
+    } finally { if (mounted) setState(() => _busy = false); }
   }
 
   Future<void> _import() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Import backup?'),
-        content: const Text(
-            'This REPLACES all current data with the backup contents. '
-            'Export first if you want to keep the current data.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Import')),
-        ],
-      ),
-    );
+    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Import backup?'),
+      content: const Text('This REPLACES all current data with the backup contents.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Import')),
+      ],
+    ));
     if (ok != true) return;
     setState(() => _busy = true);
     try {
@@ -131,89 +93,71 @@ class _SettingsPageState extends State<SettingsPage> {
       if (success) {
         widget.onRefreshAll?.call();
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Imported successfully')));
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Imported successfully')));
           Navigator.of(context).pop();
         }
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Import failed: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Import failed: $e')));
+    } finally { if (mounted) setState(() => _busy = false); }
   }
 
-  @override
-  Widget build(BuildContext c) {
+  @override Widget build(BuildContext c) {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
-      body: _busy
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(children: [
-              Card(
-                margin: const EdgeInsets.all(12),
-                color: Theme.of(c).colorScheme.primaryContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      Column(children: [
-                        Text('Day $_dayCount',
-                            style: const TextStyle(
-                                fontSize: 22, fontWeight: FontWeight.bold)),
-                        const Text('using the app',
-                            style: TextStyle(fontSize: 11)),
-                      ]),
-                      Column(children: [
-                        Text('🔥 $_streak',
-                            style: const TextStyle(
-                                fontSize: 22, fontWeight: FontWeight.bold)),
-                        const Text('day streak',
-                            style: TextStyle(fontSize: 11)),
-                      ]),
-                    ],
-                  ),
-                ),
-              ),
-              const Divider(),
-              ListTile(
-                leading: Icon(_pinEnabled ? Icons.lock : Icons.lock_open),
-                title: const Text('PIN lock for Credentials'),
-                subtitle:
-                    Text(_pinEnabled ? 'Enabled — 4–6 digit PIN' : 'Disabled'),
-                trailing: Switch(
-                    value: _pinEnabled, onChanged: (_) => _togglePin()),
-                onTap: _togglePin,
-              ),
-              const Divider(),
-              
-                            ListTile(
-                leading: const Icon(Icons.upload_file),
-                title: const Text('Export all data'),
-                subtitle: const Text(
-                    'Share JSON via WhatsApp, Drive, email — includes everything'),
-                onTap: _export,
-              ),
-              ListTile(
-                leading: const Icon(Icons.download),
-                title: const Text('Import from backup'),
-                subtitle: const Text('Replace all data from a JSON backup'),
-                onTap: _import,
-              ),
-              const Divider(),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'Backup includes: tasks, quotes, notes (metadata), mocks, exams, watchlist, credentials, and daily log.\n\n'
-                  'Uploaded note files (PDFs, images) are NOT included — back them up separately if needed.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                ),
-              ),
+      body: _busy ? const Center(child: CircularProgressIndicator()) : ListView(children: [
+        Card(
+          margin: const EdgeInsets.all(12),
+          color: Theme.of(c).colorScheme.primaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+              Column(children: [
+                Text('Day $_dayCount', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                const Text('using the app', style: TextStyle(fontSize: 11)),
+              ]),
+              Column(children: [
+                Text('🔥 $_streak', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                const Text('day streak', style: TextStyle(fontSize: 11)),
+              ]),
             ]),
+          ),
+        ),
+        const Divider(),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text('SECURITY', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+        ),
+        SwitchListTile(
+          secondary: Icon(_pinEnabled ? Icons.lock : Icons.lock_open),
+          title: const Text('PIN Lock'),
+          subtitle: const Text('Protect Diary & Credentials with a 4-digit PIN'),
+          value: _pinEnabled,
+          onChanged: _togglePin,
+        ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.upload_file),
+          title: const Text('Export All Data'),
+          subtitle: const Text('Share JSON backup via WhatsApp/Drive'),
+          onTap: _export,
+        ),
+        ListTile(
+          leading: const Icon(Icons.download),
+          title: const Text('Import from Backup'),
+          subtitle: const Text('Restore from a JSON backup file'),
+          onTap: _import,
+        ),
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('Backup includes: tasks, quotes, notes, mocks, exams, watchlist, credentials, diary, habits, and workouts.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+        ),
+        const SizedBox(height: 24),
+        const Center(
+          child: Text('Study Buddy v2.0.0', style: TextStyle(color: Colors.grey, fontSize: 12, fontWeight: FontWeight.bold)),
+        ),
+        const SizedBox(height: 16),
+      ]),
     );
   }
 }
