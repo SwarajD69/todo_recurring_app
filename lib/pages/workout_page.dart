@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import '../db.dart';
 import '../models.dart';
@@ -8,6 +7,7 @@ import '../workout_helper.dart';
 import 'workout_plan_editor.dart';
 import 'workout_history_page.dart';
 import 'workout_journey_page.dart';
+import 'hunter_profile_page.dart';
 
 const Color sysBlue = Color(0xFF0F172A);
 const Color sysCyan = Color(0xFF00E5FF);
@@ -27,7 +27,6 @@ class _WorkoutPageState extends State<WorkoutPage> {
   int _restDays = 0;
   bool _loading = true;
 
-  // Rest Timer Variables
   Timer? _restTimer;
   int _restSeconds = 0;
   bool _showRestTimer = false;
@@ -62,7 +61,6 @@ class _WorkoutPageState extends State<WorkoutPage> {
     if (result != null) {
       final oldPR = await DB.getPersonalRecord(name, type);
       
-      // Compare with last time
       double lastVal = 0;
       if (lastLog != null) {
         if (type == 'weight') lastVal = (lastLog['weight'] as num?)?.toDouble() ?? 0;
@@ -75,13 +73,11 @@ class _WorkoutPageState extends State<WorkoutPage> {
       else if (type == 'bodyweight') newVal = (result['reps'] ?? 0).toDouble();
       else if (type == 'cardio') newVal = result['distance'] ?? 0;
 
-      // Base XP Calculation (Reduced)
       int baseXp = 0;
       if (type == 'weight') baseXp = (((result['weight'] ?? 0) * (result['reps'] ?? 0) * (result['sets'] ?? 0)) / 100).toInt();
       else if (type == 'bodyweight') baseXp = ((result['reps'] ?? 0) * (result['sets'] ?? 0) / 10).toInt();
       else if (type == 'cardio') baseXp = (((result['distance'] ?? 0) * 5) + ((result['duration'] ?? 0) / 2)).toInt();
 
-      // Apply Multipliers
       int finalXp = baseXp;
       String xpText = '+$finalXp XP';
       
@@ -95,7 +91,6 @@ class _WorkoutPageState extends State<WorkoutPage> {
       await DB.insertWorkoutLog(name, result['weight'], result['reps'], result['sets'], distance: result['distance'], duration: result['duration']);
       if (finalXp > 0) await DB.addXpAndPoints(finalXp, finalXp ~/ 2);
 
-      // Check for Skill Unlock
       final totalVol = await DB.getTotalVolumeForExercise(name);
       for (var skill in WorkoutHelper.skillTree) {
         if (skill.requiredExercise == name && totalVol >= skill.requiredReps) {
@@ -107,16 +102,11 @@ class _WorkoutPageState extends State<WorkoutPage> {
         }
       }
 
-      // Show Popups
       if (mounted) {
-        if (newVal > oldPR) {
-          _showPRPopup(oldPR, newVal, xpText);
-        } else if (lastLog != null && newVal <= lastVal) {
-          _showWarningPopup(lastVal, newVal, xpText);
-        }
+        if (newVal > oldPR) _showPRPopup(oldPR, newVal, xpText);
+        else if (lastLog != null && newVal <= lastVal) _showWarningPopup(lastVal, newVal, xpText);
       }
 
-      // Start Rest Timer (90 seconds)
       _startRestTimer();
       _load();
     }
@@ -127,12 +117,8 @@ class _WorkoutPageState extends State<WorkoutPage> {
     setState(() { _restSeconds = 90; _showRestTimer = true; });
     _restTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) return;
-      if (_restSeconds > 0) {
-        setState(() => _restSeconds--);
-      } else {
-        t.cancel();
-        setState(() => _showRestTimer = false);
-      }
+      if (_restSeconds > 0) setState(() => _restSeconds--);
+      else { t.cancel(); setState(() => _showRestTimer = false); }
     });
   }
 
@@ -179,7 +165,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
         actions: [
           IconButton(icon: const Icon(Icons.edit_calendar, color: sysCyan), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkoutPlanEditor())).then((_) => _load())),
           IconButton(icon: const Icon(Icons.show_chart, color: sysCyan), tooltip: 'Rank Journey', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkoutJourneyPage()))),
-          IconButton(icon: const Icon(Icons.calendar_month, color: sysCyan), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => WorkoutHistoryPage()))),
+          IconButton(icon: const Icon(Icons.calendar_month, color: sysCyan), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkoutHistoryPage()))),
         ],
       ),
       body: Stack(
@@ -187,29 +173,32 @@ class _WorkoutPageState extends State<WorkoutPage> {
           ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // Hunter Status Card
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(border: Border.all(color: sysCyan, width: 2), borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: sysCyan.withOpacity(0.2), blurRadius: 10)]),
-                child: Column(children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('HUNTER STATUS', style: TextStyle(color: sysText, fontSize: 10, letterSpacing: 2)),
-                      Text('$rank-RANK', style: const TextStyle(color: sysCyan, fontSize: 32, fontWeight: FontWeight.bold)),
+              // Hunter Status Card (CLICKABLE)
+              InkWell(
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HunterProfilePage())).then((_) => _load()),
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(border: Border.all(color: sysCyan, width: 2), borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: sysCyan.withOpacity(0.2), blurRadius: 10)]),
+                  child: Column(children: [
+                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('HUNTER STATUS', style: TextStyle(color: sysText, fontSize: 10, letterSpacing: 2)),
+                        Text('$rank-RANK', style: const TextStyle(color: sysCyan, fontSize: 32, fontWeight: FontWeight.bold)),
+                      ]),
+                      const Icon(Icons.chevron_right, color: sysCyan),
+                    ]),
+                    const SizedBox(height: 12),
+                    LinearProgressIndicator(value: _getProgress(xp, rank), backgroundColor: sysCyan.withOpacity(0.2), valueColor: const AlwaysStoppedAnimation(sysCyan), minHeight: 8),
+                    const SizedBox(height: 4),
+                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      Text('${_profile?['weight'] ?? 0}kg · ${_profile?['body_fat'] ?? 0}% BF', style: const TextStyle(color: sysText, fontSize: 12)),
+                      Text('$xp XP', style: const TextStyle(color: sysCyan, fontSize: 12)),
                     ]),
                   ]),
-                  const SizedBox(height: 12),
-                  LinearProgressIndicator(value: _getProgress(xp, rank), backgroundColor: sysCyan.withOpacity(0.2), valueColor: const AlwaysStoppedAnimation(sysCyan), minHeight: 8),
-                  const SizedBox(height: 4),
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Text('${_profile?['weight'] ?? 0}kg · ${_profile?['body_fat'] ?? 0}% BF', style: const TextStyle(color: sysText, fontSize: 12)),
-                    Text('$xp XP', style: const TextStyle(color: sysCyan, fontSize: 12)),
-                  ]),
-                ]),
+                ),
               ),
               const SizedBox(height: 16),
-
-
 
               // Streak & Stats
               Row(children: [
@@ -258,7 +247,6 @@ class _WorkoutPageState extends State<WorkoutPage> {
             ],
           ),
           
-          // FLOATING REST TIMER
           if (_showRestTimer)
             Positioned(
               bottom: 20, left: 20, right: 20,
@@ -277,17 +265,14 @@ class _WorkoutPageState extends State<WorkoutPage> {
     );
   }
 
-
   double _getProgress(int xp, String rank) {
     int currentMin = 0;
-    int nextMax = 100000; // Default to D-Rank requirement
-
+    int nextMax = 100000;
     if (rank == 'D') { currentMin = 100000; nextMax = 10000000; }
     else if (rank == 'C') { currentMin = 10000000; nextMax = 1000000000; }
     else if (rank == 'B') { currentMin = 1000000000; nextMax = 100000000000; }
     else if (rank == 'A') { currentMin = 100000000000; nextMax = 10000000000000; }
-    else if (rank == 'S') return 1.0; // Max rank
-
+    else if (rank == 'S') return 1.0;
     if (xp <= currentMin) return 0.0;
     if (xp >= nextMax) return 1.0;
     return (xp - currentMin) / (nextMax - currentMin);
@@ -305,7 +290,6 @@ class _WorkoutPageState extends State<WorkoutPage> {
   }
 }
 
-// Logging Bottom Sheet
 class LogSheet extends StatefulWidget {
   final String exercise; final String type; final Map<String, dynamic>? lastLog;
   const LogSheet({super.key, required this.exercise, required this.type, this.lastLog});

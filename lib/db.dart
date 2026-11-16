@@ -136,7 +136,7 @@ class DB {
     await d.execute('CREATE TABLE watch_items(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, item_type TEXT NOT NULL, status TEXT NOT NULL, current_season INTEGER DEFAULT 0, current_episode INTEGER DEFAULT 0, total_seasons INTEGER, total_episodes INTEGER, rating REAL, notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
     await d.execute('CREATE TABLE credentials(id INTEGER PRIMARY KEY AUTOINCREMENT, media TEXT NOT NULL, account_name TEXT, username TEXT, password TEXT, phone TEXT, link TEXT, notes TEXT, created_at TEXT NOT NULL)');
     await d.execute('CREATE TABLE daily_log(date TEXT PRIMARY KEY, tasks_shown INTEGER NOT NULL, tasks_done INTEGER NOT NULL, updated_at TEXT NOT NULL)');
-    await d.execute('CREATE TABLE user_profile(id INTEGER PRIMARY KEY, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT, days_per_week INTEGER, body_type TEXT, rank TEXT, xp INTEGER, points INTEGER)');
+    await d.execute('CREATE TABLE user_profile(id INTEGER PRIMARY KEY, dob TEXT, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT, days_per_week INTEGER, body_type TEXT, rank TEXT, xp INTEGER, points INTEGER)');
     await d.execute('CREATE TABLE math_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL, total_questions INTEGER NOT NULL, correct INTEGER NOT NULL, total_time_ms INTEGER NOT NULL, avg_time_ms INTEGER NOT NULL, session_date TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT NOT NULL)');
   }
 
@@ -609,7 +609,8 @@ class DB {
     try {
       final d = await db;
       // Safety net: Create table if it somehow didn't get created
-      await d.execute('CREATE TABLE IF NOT EXISTS user_profile(id INTEGER PRIMARY KEY, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT, days_per_week INTEGER, body_type TEXT, rank TEXT, xp INTEGER, points INTEGER)');
+      await d.execute('CREATE TABLE IF NOT EXISTS user_profile(id INTEGER PRIMARY KEY, dob TEXT, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT, days_per_week INTEGER, body_type TEXT, rank TEXT, xp INTEGER, points INTEGER)');
+      try { await d.execute('ALTER TABLE user_profile ADD COLUMN dob TEXT'); } catch (_) {}
       final rows = await d.query('user_profile', limit: 1);
       return rows.isEmpty ? null : rows.first;
     } catch (e) {
@@ -1212,8 +1213,10 @@ class DB {
   static Future<void> updateUserProfile(Map<String, dynamic> updates) async {
     try {
       final d = await db;
-      await d.execute('CREATE TABLE IF NOT EXISTS user_profile(id INTEGER PRIMARY KEY, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT, days_per_week INTEGER, body_type TEXT, rank TEXT, xp INTEGER, points INTEGER)');
+      try { await d.execute('ALTER TABLE user_profile ADD COLUMN dob TEXT'); } catch (_) {}
+      await d.execute('CREATE TABLE IF NOT EXISTS user_profile(id INTEGER PRIMARY KEY, dob TEXT, age INTEGER, gender TEXT, height REAL, weight REAL, body_fat REAL, target_body_fat REAL, goal TEXT, diet_type TEXT, days_per_week INTEGER, body_type TEXT, rank TEXT, xp INTEGER, points INTEGER)');
       
+      try { await d.execute('ALTER TABLE user_profile ADD COLUMN dob TEXT'); } catch (_) {}
       final rows = await d.query('user_profile', limit: 1);
       if (rows.isEmpty) {
         final newRow = <String, dynamic>{
