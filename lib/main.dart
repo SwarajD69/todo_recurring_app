@@ -16,6 +16,7 @@ import 'pages/notes_page.dart';
 import 'pages/mocks_page.dart';
 import 'pages/exams_page.dart';
 import 'pages/watch_page.dart';
+import 'pages/courses_page.dart';
 import 'pages/creds_page.dart';
 import 'pages/dashboard_page.dart';
 import 'pages/lock_screen.dart';
@@ -142,7 +143,7 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _onTabSelected(int i) async {
     if (i == 1) _globalTasksKey.currentState?.refresh();
-    if (i == 8 || i == 13) { // Diary (8) or Credentials (13)
+    if (i == 8 || i == 14) { // Diary (8) or Credentials (13)
       final enabled = await PinHelper.isEnabled();
       if (enabled) {
         final pin = await _askPin();
@@ -214,6 +215,7 @@ class _MainShellState extends State<MainShell> {
       const PomodoroPage(),
       const ExamsPage(),
       const WatchPage(),
+      const CoursesPage(),
       const CredsPage(),
     ];
     return Scaffold(
@@ -255,7 +257,8 @@ class _MainShellState extends State<MainShell> {
             _drawerTile(c, Icons.timer_outlined, 'Focus Timer', 10),
             _drawerTile(c, Icons.school_outlined, 'Exams', 11),
             _drawerTile(c, Icons.movie_outlined, 'Watch', 12),
-            _drawerTile(c, Icons.key_outlined, 'Creds', 13),
+            _drawerTile(c, Icons.school, 'Courses', 13),
+            _drawerTile(c, Icons.key_outlined, 'Creds', 14),
             const Divider(),
             ListTile(
               leading: Icon(widget.mode == ThemeMode.dark ? Icons.light_mode : Icons.dark_mode),

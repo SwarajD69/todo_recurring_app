@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../db.dart';
+import '../models.dart';
 
 class WatchPage extends StatefulWidget {
   const WatchPage({super.key});
@@ -33,6 +35,16 @@ class _WatchPageState extends State<WatchPage> {
   Color _col(String s) => s == 'completed' ? Colors.green : s == 'watching' ? Colors.blue : s == 'dropped' ? Colors.grey : Colors.orange;
   String _lab(String s) => s == 'upcoming' ? 'Upcoming' : s == 'watching' ? 'Watching' : s == 'completed' ? 'Completed' : 'Dropped';
 
+  String _dateRange(Map<String, dynamic> m) {
+    final start = m['start_date'] as String?;
+    final end = m['end_date'] as String?;
+    if (start == null || start.isEmpty) return '';
+    if (end == null || end.isEmpty || start == end) {
+      return DateFormat('d MMM yyyy').format(DateTime.parse(start));
+    }
+    return '${DateFormat('d MMM').format(DateTime.parse(start))} – ${DateFormat('d MMM').format(DateTime.parse(end))}';
+  }
+
   @override Widget build(BuildContext context) {
     final vis = _filter == 'all' ? _items : _items.where((i) => i['status'] == _filter).toList();
     return Scaffold(
@@ -52,12 +64,11 @@ class _WatchPageState extends State<WatchPage> {
               final m = vis[i];
               final type = m['item_type'] as String;
               final status = m['status'] as String;
-              final curS = (m['current_season'] as int?) ?? 0;
               final curE = (m['current_episode'] as int?) ?? 0;
-              final totS = m['total_seasons'] as int?;
               final totE = m['total_episodes'] as int?;
               final isSeries = type != 'movie';
               final progress = (isSeries && totE != null && totE > 0) ? (curE / totE).clamp(0.0, 1.0) : 0.0;
+              final dateStr = _dateRange(m);
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 8),
@@ -66,9 +77,12 @@ class _WatchPageState extends State<WatchPage> {
                     ListTile(
                       leading: Icon(_ic(type), color: _col(status)),
                       title: Text(m['title'], style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text(
-                        [_lab(status), if (isSeries && totS != null) 'S$curS/$totS', if (isSeries && totE != null) 'E$curE/$totE'].join(' · '),
-                        style: TextStyle(fontSize: 12, color: _col(status)),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text([_lab(status), if (dateStr.isNotEmpty) dateStr].join(' · '), style: TextStyle(fontSize: 12, color: _col(status))),
+                          if (isSeries && totE != null) Text('E$curE / $totE', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                        ],
                       ),
                       trailing: isSeries && status == 'watching' ? Row(mainAxisSize: MainAxisSize.min, children: [
                         IconButton(icon: const Icon(Icons.remove_circle_outline, color: Colors.red), onPressed: () => _bump(m, -1)),
@@ -80,11 +94,7 @@ class _WatchPageState extends State<WatchPage> {
                     if (isSeries && totE != null && status == 'watching')
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        child: LinearProgressIndicator(
-                          value: progress, minHeight: 4, borderRadius: BorderRadius.circular(2),
-                          backgroundColor: Colors.grey.withOpacity(0.2),
-                          valueColor: AlwaysStoppedAnimation(_col(status)),
-                        ),
+                        child: LinearProgressIndicator(value: progress, minHeight: 4, borderRadius: BorderRadius.circular(2), backgroundColor: Colors.grey.withOpacity(0.2), valueColor: AlwaysStoppedAnimation(_col(status))),
                       ),
                   ],
                 ),
@@ -105,6 +115,7 @@ class EditWatchPage extends StatefulWidget {
 class _EditWatchPageState extends State<EditWatchPage> {
   final _title = TextEditingController(); final _seasons = TextEditingController(); final _episodes = TextEditingController();
   String _type = 'series'; String _status = 'watching'; int _curS = 0; int _curE = 0;
+  DateTime? _startDate; DateTime? _endDate;
 
   @override void initState() {
     super.initState();
@@ -114,6 +125,8 @@ class _EditWatchPageState extends State<EditWatchPage> {
       _curS = e['current_season'] ?? 0; _curE = e['current_episode'] ?? 0;
       if (e['total_seasons'] != null) _seasons.text = '${e['total_seasons']}';
       if (e['total_episodes'] != null) _episodes.text = '${e['total_episodes']}';
+      if (e['start_date'] != null && e['start_date'].toString().isNotEmpty) _startDate = DateTime.parse(e['start_date']);
+      if (e['end_date'] != null && e['end_date'].toString().isNotEmpty) _endDate = DateTime.parse(e['end_date']);
     }
   }
 
@@ -132,6 +145,29 @@ class _EditWatchPageState extends State<EditWatchPage> {
           const SizedBox(width: 8),
           Expanded(child: TextField(controller: _episodes, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total Episodes', border: OutlineInputBorder()))),
         ]),
+        const SizedBox(height: 16),
+        
+        // Date Pickers
+        Row(children: [
+          Expanded(child: OutlinedButton.icon(
+            icon: const Icon(Icons.calendar_today, size: 16),
+            label: Text(_startDate == null ? 'Start Date' : DateFormat('d MMM yyyy').format(_startDate!)),
+            onPressed: () async {
+              final p = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
+              if (p != null) setState(() => _startDate = p);
+            },
+          )),
+          const SizedBox(width: 8),
+          Expanded(child: OutlinedButton.icon(
+            icon: const Icon(Icons.event_available, size: 16),
+            label: Text(_endDate == null ? 'End Date' : DateFormat('d MMM yyyy').format(_endDate!)),
+            onPressed: () async {
+              final p = await showDatePicker(context: context, initialDate: _startDate ?? DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
+              if (p != null) setState(() => _endDate = p);
+            },
+          )),
+        ]),
+        
         const SizedBox(height: 24),
         FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)), onPressed: () async {
           if (_title.text.trim().isEmpty) return;
@@ -139,6 +175,8 @@ class _EditWatchPageState extends State<EditWatchPage> {
             'title': _title.text.trim(), 'item_type': _type, 'status': _status,
             'current_season': _curS, 'current_episode': _curE,
             'total_seasons': int.tryParse(_seasons.text), 'total_episodes': int.tryParse(_episodes.text),
+            'start_date': _startDate != null ? DateFormat('yyyy-MM-dd').format(_startDate!) : null,
+            'end_date': _endDate != null ? DateFormat('yyyy-MM-dd').format(_endDate!) : null,
             'updated_at': DateTime.now().toIso8601String(),
             if (widget.item == null) 'created_at': DateTime.now().toIso8601String(),
           };

@@ -484,39 +484,6 @@ class DB {
     (await db).delete('exam_stages', where: 'id = ?', whereArgs: [id]);
 
   // ---------- WATCHLIST ----------
-  static Future<int> insertWatch(Map<String, dynamic> m) async =>
-    (await db).insert('watch_items', m);
-  static Future<void> updateWatch(int id, Map<String, dynamic> m) async =>
-    (await db).update('watch_items', m, where: 'id = ?', whereArgs: [id]);
-  static Future<void> deleteWatch(int id) async =>
-    (await db).delete('watch_items', where: 'id = ?', whereArgs: [id]);
-  static Future<List<Map<String, dynamic>>> allWatch() async =>
-    (await db).query('watch_items', orderBy: 'updated_at DESC');
-
-  // ---------- CREDENTIALS ----------
-  static Future<int> insertCred(Map<String, dynamic> m) async {
-    final copy = Map<String, dynamic>.from(m);
-    final pw = copy['password'] as String?;
-    if (pw != null && pw.isNotEmpty) copy['password'] = EncryptionHelper.encrypt(pw);
-    return (await db).insert('credentials', copy);
-  }
-  static Future<void> updateCred(int id, Map<String, dynamic> m) async {
-    final copy = Map<String, dynamic>.from(m);
-    final pw = copy['password'] as String?;
-    if (pw != null && pw.isNotEmpty) copy['password'] = EncryptionHelper.encrypt(pw);
-    await (await db).update('credentials', copy, where: 'id = ?', whereArgs: [id]);
-  }
-  static Future<void> deleteCred(int id) async =>
-    (await db).delete('credentials', where: 'id = ?', whereArgs: [id]);
-  static Future<List<Map<String, dynamic>>> allCreds() async {
-    final rows = await (await db).query('credentials', orderBy: 'media ASC, id DESC');
-    return rows.map((r) {
-      final copy = Map<String, dynamic>.from(r);
-      final pw = copy['password'] as String?;
-      if (pw != null && pw.isNotEmpty) copy['password'] = EncryptionHelper.decrypt(pw);
-      return copy;
-    }).toList();
-  }
 
   // ---------- QUOTES BULK IMPORT ----------
   static Future<int> importQuotes(List<Quote> quotes) async {
@@ -1397,5 +1364,110 @@ class DB {
     try {
       await (await db).update('skill_logs', {'note': note}, where: 'id = ?', whereArgs: [id]);
     } catch (e) {}
+  }
+
+  // ---------- COURSES ----------
+  static Future<List<Map<String, dynamic>>> allCourses() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS courses(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, status TEXT, start_date TEXT, end_date TEXT, total_lessons INTEGER, completed_lessons INTEGER, link TEXT, notes TEXT, created_at TEXT)');
+      return await d.query('courses', orderBy: 'id DESC');
+    } catch (e) { return []; }
+  }
+
+  static Future<int> insertCourse(Map<String, dynamic> map) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS courses(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, status TEXT, start_date TEXT, end_date TEXT, total_lessons INTEGER, completed_lessons INTEGER, link TEXT, notes TEXT, created_at TEXT)');
+      return await d.insert('courses', map);
+    } catch (e) { return 0; }
+  }
+
+  static Future<void> updateCourse(int id, Map<String, dynamic> map) async {
+    try { await (await db).update('courses', map, where: 'id = ?', whereArgs: [id]); } catch (e) {}
+  }
+
+  static Future<void> deleteCourse(int id) async {
+    try { await (await db).delete('courses', where: 'id = ?', whereArgs: [id]); } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> allWatch() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS watch_items(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, item_type TEXT, status TEXT, current_season INTEGER, current_episode INTEGER, total_seasons INTEGER, total_episodes INTEGER, start_date TEXT, end_date TEXT, rating REAL, notes TEXT, created_at TEXT, updated_at TEXT)');
+      final info = await d.rawQuery('PRAGMA table_info(watch_items)');
+      final cols = info.map((c) => c['name'] as String).toSet();
+      if (!cols.contains('start_date')) { try { await d.execute('ALTER TABLE watch_items ADD COLUMN start_date TEXT'); } catch (_) {} }
+      if (!cols.contains('end_date')) { try { await d.execute('ALTER TABLE watch_items ADD COLUMN end_date TEXT'); } catch (_) {} }
+      return await d.query('watch_items', orderBy: 'updated_at DESC');
+    } catch (e) { print('allWatch error: ' + e.toString()); return []; }
+  }
+
+  static Future<int> insertWatch(Map<String, dynamic> m) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS watch_items(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, item_type TEXT, status TEXT, current_season INTEGER, current_episode INTEGER, total_seasons INTEGER, total_episodes INTEGER, start_date TEXT, end_date TEXT, rating REAL, notes TEXT, created_at TEXT, updated_at TEXT)');
+      final info = await d.rawQuery('PRAGMA table_info(watch_items)');
+      final cols = info.map((c) => c['name'] as String).toSet();
+      if (!cols.contains('start_date')) { try { await d.execute('ALTER TABLE watch_items ADD COLUMN start_date TEXT'); } catch (_) {} }
+      if (!cols.contains('end_date')) { try { await d.execute('ALTER TABLE watch_items ADD COLUMN end_date TEXT'); } catch (_) {} }
+      return await d.insert('watch_items', m);
+    } catch (e) { print('insertWatch error: ' + e.toString()); return 0; }
+  }
+
+  static Future<void> updateWatch(int id, Map<String, dynamic> m) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS watch_items(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, item_type TEXT, status TEXT, current_season INTEGER, current_episode INTEGER, total_seasons INTEGER, total_episodes INTEGER, start_date TEXT, end_date TEXT, rating REAL, notes TEXT, created_at TEXT, updated_at TEXT)');
+      final info = await d.rawQuery('PRAGMA table_info(watch_items)');
+      final cols = info.map((c) => c['name'] as String).toSet();
+      if (!cols.contains('start_date')) { try { await d.execute('ALTER TABLE watch_items ADD COLUMN start_date TEXT'); } catch (_) {} }
+      if (!cols.contains('end_date')) { try { await d.execute('ALTER TABLE watch_items ADD COLUMN end_date TEXT'); } catch (_) {} }
+      await d.update('watch_items', m, where: 'id = ?', whereArgs: [id]);
+    } catch (e) { print('updateWatch error: ' + e.toString()); }
+  }
+
+  static Future<void> deleteWatch(int id) async {
+    try { await (await db).delete('watch_items', where: 'id = ?', whereArgs: [id]); } catch (e) {}
+  }
+
+  static Future<int> insertCred(Map<String, dynamic> m) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS credentials(id INTEGER PRIMARY KEY AUTOINCREMENT, media TEXT, account_name TEXT, username TEXT, password TEXT, phone TEXT, link TEXT, notes TEXT, created_at TEXT)');
+      final copy = Map<String, dynamic>.from(m);
+      final pw = copy['password'] as String?;
+      if (pw != null && pw.isNotEmpty) copy['password'] = EncryptionHelper.encrypt(pw);
+      return await d.insert('credentials', copy);
+    } catch (e) { print('insertCred error: ' + e.toString()); return 0; }
+  }
+
+  static Future<void> updateCred(int id, Map<String, dynamic> m) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS credentials(id INTEGER PRIMARY KEY AUTOINCREMENT, media TEXT, account_name TEXT, username TEXT, password TEXT, phone TEXT, link TEXT, notes TEXT, created_at TEXT)');
+      final copy = Map<String, dynamic>.from(m);
+      final pw = copy['password'] as String?;
+      if (pw != null && pw.isNotEmpty) copy['password'] = EncryptionHelper.encrypt(pw);
+      await d.update('credentials', copy, where: 'id = ?', whereArgs: [id]);
+    } catch (e) { print('updateCred error: ' + e.toString()); }
+  }
+
+  static Future<void> deleteCred(int id) async {
+    try { await (await db).delete('credentials', where: 'id = ?', whereArgs: [id]); } catch (e) {}
+  }
+
+  static Future<List<Map<String, dynamic>>> allCreds() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS credentials(id INTEGER PRIMARY KEY AUTOINCREMENT, media TEXT, account_name TEXT, username TEXT, password TEXT, phone TEXT, link TEXT, notes TEXT, created_at TEXT)');
+      final rows = await d.query('credentials', orderBy: 'media ASC, id DESC');
+      return rows.map((r) {
+        final copy = Map<String, dynamic>.from(r);
+        final pw = copy['password'] as String?;
+        if (pw != null && pw.isNotEmpty) copy['password'] = EncryptionHelper.decrypt(pw);
+        return copy;
+      }).toList();
+    } catch (e) { print('allCreds error: ' + e.toString()); return []; }
   }
 }

@@ -153,10 +153,25 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Text('Backup includes: tasks, quotes, notes, mocks, exams, watchlist, credentials, diary, habits, and workouts.', style: TextStyle(fontSize: 12, color: Colors.grey)),
         ),
         const SizedBox(height: 24),
-        const Center(
-          child: Text('Study Buddy v2.0.0', style: TextStyle(color: Colors.grey, fontSize: 12, fontWeight: FontWeight.bold)),
-        ),
         const SizedBox(height: 16),
+        const Divider(),
+        const ListTile(
+          leading: Icon(Icons.info_outline),
+          title: Text('Study Buddy'),
+          subtitle: Text('Version 3.0.0'),
+        ),
+        const Divider(),
+        const ListTile(
+          leading: Icon(Icons.info_outline),
+          title: Text('Study Buddy'),
+          subtitle: Text('Version 3.0.0'),
+        ),
+        const Divider(),
+        const ListTile(
+          leading: Icon(Icons.info_outline),
+          title: Text('Study Buddy'),
+          subtitle: Text('Version 3.0.0'),
+        ),
       ]),
     );
   }
