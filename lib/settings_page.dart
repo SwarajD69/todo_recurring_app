@@ -124,6 +124,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         const Divider(),
+        
         const Padding(
           padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: Text('SECURITY', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
@@ -136,6 +137,7 @@ class _SettingsPageState extends State<SettingsPage> {
           onChanged: _togglePin,
         ),
         const Divider(),
+        
         ListTile(
           leading: const Icon(Icons.upload_file),
           title: const Text('Export All Data'),
@@ -148,30 +150,34 @@ class _SettingsPageState extends State<SettingsPage> {
           subtitle: const Text('Restore from a JSON backup file'),
           onTap: _import,
         ),
+        
         const Padding(
           padding: EdgeInsets.all(16),
           child: Text('Backup includes: tasks, quotes, notes, mocks, exams, watchlist, credentials, diary, habits, and workouts.', style: TextStyle(fontSize: 12, color: Colors.grey)),
         ),
-        const SizedBox(height: 24),
-        const SizedBox(height: 16),
+        
         const Divider(),
-        const ListTile(
-          leading: Icon(Icons.info_outline),
-          title: Text('Study Buddy'),
-          subtitle: Text('Version 3.0.0'),
+        
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text('APP INFO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
         ),
-        const Divider(),
-        const ListTile(
-          leading: Icon(Icons.info_outline),
-          title: Text('Study Buddy'),
-          subtitle: Text('Version 3.0.0'),
+        ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: const Text('Study Buddy'),
+          subtitle: const Text('Version 3.0.0'),
+          trailing: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(color: Colors.blue.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
+            child: const Text('Latest', style: TextStyle(color: Colors.blue, fontSize: 10, fontWeight: FontWeight.bold)),
+          ),
         ),
-        const Divider(),
         const ListTile(
-          leading: Icon(Icons.info_outline),
-          title: Text('Study Buddy'),
-          subtitle: Text('Version 3.0.0'),
+          leading: Icon(Icons.code),
+          title: Text('Made for Hunters'),
+          subtitle: Text('Level up your life, one day at a time.'),
         ),
+        const SizedBox(height: 32),
       ]),
     );
   }
