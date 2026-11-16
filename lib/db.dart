@@ -1238,39 +1238,86 @@ class DB {
   static Future<Map<String, dynamic>> getStreakInfo() async {
     try {
       final logs = await getWorkoutLogs();
-      if (logs.isEmpty) return {'streak': 0, 'gapDays': -1, 'lastDate': null};
+      final plans = await getAllPlans();
       
-      Set<String> dates = logs.map((l) => l['date'] as String).toSet();
+      // 1. Map out the weekly plan (1=Mon, 7=Sun)
+      final planMap = <int, bool>{};
+      for (var p in plans) {
+        planMap[p['day_of_week'] as int] = true;
+      }
+      
+      // 2. Get dates with logs (YYYY-MM-DD)
+      Set<String> dates = logs.map((l) => (l['date'] as String).substring(0, 10)).toSet();
       DateTime today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
       
-      // Find last workout date
-      DateTime? lastDate;
+      int streak = 0;
+      int gapDays = -1;
+      String? lastDateStr;
+      
+      // 3. Loop backwards up to 365 days
       for (var i = 0; i < 365; i++) {
-        DateTime check = today.subtract(Duration(days: i));
-        if (dates.contains(fmtDate(check))) {
-          lastDate = check;
-          break;
+        DateTime checkDay = today.subtract(Duration(days: i));
+        String checkStr = fmtDate(checkDay);
+        
+        bool hasLog = dates.contains(checkStr);
+        bool isPlanned = planMap[checkDay.weekday] ?? false;
+        
+        if (hasLog) {
+          streak++;
+          if (lastDateStr == null) {
+            lastDateStr = checkStr;
+            gapDays = i;
+          }
+        } else if (!isPlanned) {
+          // REST DAY (No plan). Doesn't break streak.
+          continue;
+        } else {
+          // Planned workout missed.
+          if (i == 0) {
+            // Today is planned but not done yet. Don't break streak.
+            continue;
+          }
+          break; // Streak broken!
         }
       }
       
-      if (lastDate == null) return {'streak': 0, 'gapDays': -1, 'lastDate': null};
-      
-      int gapDays = today.difference(lastDate).inDays;
-      
-      // Count streak backwards from lastDate
-      int streak = 0;
-      DateTime cursor = lastDate;
-      while (dates.contains(fmtDate(cursor))) {
-        streak++;
-        cursor = cursor.subtract(const Duration(days: 1));
-      }
+      if (lastDateStr == null) return {'streak': 0, 'gapDays': -1, 'lastDate': null};
       
       return {
         'streak': streak,
         'gapDays': gapDays,
-        'lastDate': fmtDate(lastDate),
+        'lastDate': lastDateStr,
       };
     } catch (e) { return {'streak': 0, 'gapDays': -1, 'lastDate': null}; }
+  }
+
+  // ---------- WEEKLY XP CHART ----------
+  static Future<List<Map<String, dynamic>>> getWeeklyXP() async {
+    try {
+      final d = await db;
+      final now = DateTime.now();
+      final List<Map<String, dynamic>> result = [];
+      
+      for (int i = 6; i >= 0; i--) {
+        final day = now.subtract(Duration(days: i));
+        final ds = fmtDate(day);
+        final logs = await d.query('workout_logs', where: 'date LIKE ?', whereArgs: ['$ds%']);
+        
+        int xp = 0;
+        for (var l in logs) {
+          final type = l['exercise'].toString().toLowerCase();
+          if (type.contains('run') || type.contains('cycle')) {
+            xp += (((l['distance'] as num? ?? 0) * 5) + ((l['duration'] as num? ?? 0) / 2)).toInt();
+          } else if (type.contains('push') || type.contains('pull') || type.contains('dip') || type.contains('chin')) {
+            xp += (((l['reps'] as num? ?? 0) * (l['sets'] as num? ?? 0)) / 10).toInt();
+          } else {
+            xp += (((l['weight'] as num? ?? 0) * (l['reps'] as num? ?? 0) * (l['sets'] as num? ?? 0)) / 100).toInt();
+          }
+        }
+        result.add({'date': ds, 'day': DateFormat('E').format(day), 'xp': xp});
+      }
+      return result;
+    } catch (e) { return []; }
   }
 
   // ---------- EXERCISE PROGRESS & PRs ----------
@@ -1469,5 +1516,107 @@ class DB {
         return copy;
       }).toList();
     } catch (e) { print('allCreds error: ' + e.toString()); return []; }
+  }
+
+  // ---------- SKILLS & FOUNDATIONS ----------
+  static Future<void> unlockSkill(String skillName) async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS unlocked_skills(id INTEGER PRIMARY KEY AUTOINCREMENT, skill_name TEXT, unlocked_at TEXT)');
+      await d.insert('unlocked_skills', {'skill_name': skillName, 'unlocked_at': DateTime.now().toIso8601String()});
+    } catch (e) {}
+  }
+
+  static Future<List<String>> getUnlockedSkills() async {
+    try {
+      final d = await db;
+      await d.execute('CREATE TABLE IF NOT EXISTS unlocked_skills(id INTEGER PRIMARY KEY AUTOINCREMENT, skill_name TEXT, unlocked_at TEXT)');
+      final rows = await d.query('unlocked_skills');
+      return rows.map((r) => r['skill_name'] as String).toList();
+    } catch (e) { return []; }
+  }
+
+  static Future<double> getTotalVolumeForExercise(String exercise) async {
+    try {
+      final d = await db;
+      final rows = await d.rawQuery('SELECT SUM(reps * sets) as total FROM workout_logs WHERE exercise = ?', [exercise]);
+      return (rows.first['total'] as num?)?.toDouble() ?? 0;
+    } catch (e) { return 0; }
+  }
+
+  // ---------- FULL JOURNEY CHART ----------
+
+  // ---------- REST DAYS & JOURNEY ----------
+  static Future<int> getRestDays() async {
+    try {
+      final logs = await getWorkoutLogs();
+      if (logs.isEmpty) return 0;
+      
+      Set<String> dates = logs.map((l) => (l['date'] as String).substring(0, 10)).toSet();
+      // Find the oldest log date
+      String firstDateStr = dates.reduce((a, b) => a.compareTo(b) < 0 ? a : b);
+      DateTime firstDate = DateTime.parse(firstDateStr);
+      
+      DateTime now = DateTime.now();
+      DateTime today = DateTime(now.year, now.month, now.day);
+      
+      int totalDays = today.difference(firstDate).inDays + 1;
+      int workoutDays = dates.length;
+      int restDays = totalDays - workoutDays;
+      
+      return restDays < 0 ? 0 : restDays;
+    } catch (e) { return 0; }
+  }
+
+  static Future<List<Map<String, dynamic>>> getXpJourney() async {
+    try {
+      final d = await db;
+      final allLogs = await d.query('workout_logs', orderBy: 'date ASC');
+      if (allLogs.isEmpty) return [];
+      
+      final Map<String, int> dailyXp = {};
+      for (var l in allLogs) {
+        final ds = (l['date'] as String).substring(0, 10);
+        final type = l['exercise'].toString().toLowerCase();
+        int xp = 0;
+        if (type.contains('run') || type.contains('cycle') || type.contains('jump') || type.contains('swim')) {
+          xp = (((l['distance'] as num? ?? 0) * 5) + ((l['duration'] as num? ?? 0) / 2)).toInt();
+        } else if (type.contains('push') || type.contains('pull') || type.contains('dip') || type.contains('chin')) {
+          xp = (((l['reps'] as num? ?? 0) * (l['sets'] as num? ?? 0)) / 10).toInt();
+        } else {
+          xp = (((l['weight'] as num? ?? 0) * (l['reps'] as num? ?? 0) * (l['sets'] as num? ?? 0)) / 100).toInt();
+        }
+        dailyXp[ds] = (dailyXp[ds] ?? 0) + xp;
+      }
+      
+      final sortedDates = dailyXp.keys.toList()..sort();
+      if (sortedDates.isEmpty) return [];
+      
+      DateTime current = DateTime.parse(sortedDates.first);
+      DateTime now = DateTime.now();
+      DateTime today = DateTime(now.year, now.month, now.day);
+      
+      List<Map<String, dynamic>> journey = [];
+      int cumulativeXp = 0;
+      int dayCounter = 1;
+      
+      while (!current.isAfter(today)) {
+        final ds = fmtDate(current);
+        final xpToday = dailyXp[ds] ?? 0;
+        cumulativeXp += xpToday;
+        
+        journey.add({
+          'day': dayCounter,
+          'xp': cumulativeXp,
+          'earned': xpToday,
+          'date': ds,
+        });
+        
+        current = current.add(const Duration(days: 1));
+        dayCounter++;
+      }
+      
+      return journey;
+    } catch (e) { return []; }
   }
 }

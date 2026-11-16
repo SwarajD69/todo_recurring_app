@@ -28,13 +28,13 @@ class _WorkoutPlanEditorState extends State<WorkoutPlanEditor> {
       builder: (context, setS) => AlertDialog(
         title: Text('Add to ${_days[dayIndex]}'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: nameCtrl, autofocus: true, decoration: const InputDecoration(hintText: 'Exercise Name', border: OutlineInputBorder())),
+          TextField(controller: nameCtrl, autofocus: true, decoration: const InputDecoration(hintText: 'e.g. Bench Press', border: OutlineInputBorder())),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             value: type,
             decoration: const InputDecoration(labelText: 'Unit / Type', border: OutlineInputBorder()),
             items: const [
-              DropdownMenuItem(value: 'weight', child: Text('Weight (kg)')),
+              DropdownMenuItem(value: 'weight', child: Text('Weight & Reps')),
               DropdownMenuItem(value: 'bodyweight', child: Text('Bodyweight (Reps)')),
               DropdownMenuItem(value: 'time', child: Text('Time (Seconds)')),
               DropdownMenuItem(value: 'cardio', child: Text('Cardio (Distance)')),

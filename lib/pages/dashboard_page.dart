@@ -25,28 +25,40 @@ class _DashboardPageState extends State<DashboardPage> {
   int _habitsDone = 0; int _habitsTotal = 0;
   String _balanceText = '₹0';
   Map<String, dynamic>? _profile;
-  Map<String, dynamic>? _nextExam;
-  List<Map<String, dynamic>> _activeCoursesList = [];
+  
+  List<Map<String, dynamic>> _activeCourses = [];
   int _courseIndex = 0;
   Timer? _courseTimer;
+
+  List<Map<String, dynamic>> _activeExams = [];
+  int _examIndex = 0;
+  Timer? _examTimer;
+
   Quote? _quote;
   bool _loading = true;
 
   @override void initState() { 
     super.initState(); 
     _load(); 
-    // Start the 5-second timer for the course carousel
+    
+    // 5-second timer for Courses
     _courseTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
-      if (_activeCoursesList.length > 1) {
-        setState(() {
-          _courseIndex = (_courseIndex + 1) % _activeCoursesList.length;
-        });
+      if (_activeCourses.length > 1) {
+        setState(() => _courseIndex = (_courseIndex + 1) % _activeCourses.length);
+      }
+    });
+
+    // 5-second timer for Exams
+    _examTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+      if (_activeExams.length > 1) {
+        setState(() => _examIndex = (_examIndex + 1) % _activeExams.length);
       }
     });
   }
 
   @override void dispose() {
     _courseTimer?.cancel();
+    _examTimer?.cancel();
     super.dispose();
   }
 
@@ -78,23 +90,24 @@ class _DashboardPageState extends State<DashboardPage> {
       _balanceText = '₹${balance.toStringAsFixed(0)}';
       
       _profile = await DB.getProfile();
-      final exams = await DB.upcomingExams(365);
-      if (exams.isNotEmpty) _nextExam = exams.first;
 
       // Load Courses
       final courses = await DB.allCourses();
-      final active = courses.where((c) => c['status'] != 'Completed' && c['status'] != 'Dropped').toList();
-      active.sort((a, b) {
+      final activeC = courses.where((c) => c['status'] != 'Completed' && c['status'] != 'Dropped').toList();
+      activeC.sort((a, b) {
         final aDate = a['end_date'] as String? ?? '9999-12-31';
         final bDate = b['end_date'] as String? ?? '9999-12-31';
         return aDate.compareTo(bDate);
       });
-      _activeCoursesList = active;
-      
-      // Reset index if it goes out of bounds after reload
-      if (_courseIndex >= _activeCoursesList.length && _activeCoursesList.isNotEmpty) {
-        _courseIndex = 0;
-      }
+      _activeCourses = activeC;
+
+      // Load Exams
+      final exams = await DB.upcomingExams(365);
+      final activeE = exams.where((e) {
+        final d = DateTime.parse(e['exam_date']);
+        return d.isAfter(DateTime.now().subtract(const Duration(days: 1)));
+      }).toList();
+      _activeExams = activeE;
 
     } catch (e) {
       print('Dashboard error: $e');
@@ -200,8 +213,8 @@ class _DashboardPageState extends State<DashboardPage> {
           // Tasks
           _statCard('Today\'s Tasks', '$_tasksDone of $_tasksTotal completed', Icons.checklist, Colors.blue, () => widget.onNavigateTab(1), progress: _tasksTotal == 0 ? 0 : _tasksDone / _tasksTotal),
           
-          // Auto-Scrolling Courses Carousel (Changes every 5 seconds)
-          if (_activeCoursesList.isNotEmpty) ...[
+          // Auto-Scrolling Courses Carousel
+          if (_activeCourses.isNotEmpty) ...[
             const SizedBox(height: 8),
             InkWell(
               borderRadius: BorderRadius.circular(16),
@@ -210,42 +223,46 @@ class _DashboardPageState extends State<DashboardPage> {
                 duration: const Duration(milliseconds: 500),
                 transitionBuilder: (child, animation) => FadeTransition(opacity: animation, child: child),
                 child: Container(
-                  key: ValueKey(_courseIndex), // Unique key forces the animation
+                  key: ValueKey('course_$_courseIndex'),
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.purple.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.purple.withOpacity(0.3)),
-                  ),
+                  decoration: BoxDecoration(color: Colors.purple.withOpacity(0.1), borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.purple.withOpacity(0.3))),
                   child: Row(children: [
                     Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.purple.withOpacity(0.2), shape: BoxShape.circle), child: const Icon(Icons.school, color: Colors.purple, size: 24)),
                     const SizedBox(width: 16),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       const Text('ACTIVE COURSE', style: TextStyle(color: Colors.purple, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
-                      Text(_activeCoursesList[_courseIndex]['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text(_activeCourses[_courseIndex]['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                       const SizedBox(height: 4),
-                      Text(
-                        _getDaysLeft(_activeCoursesList[_courseIndex]['end_date']), 
-                        style: TextStyle(
-                          fontSize: 12, 
-                          fontWeight: FontWeight.bold,
-                          color: _getDaysLeft(_activeCoursesList[_courseIndex]['end_date']).contains('Overdue') ? Colors.red : Colors.orange
-                        )
-                      ),
+                      Text(_getDaysLeft(_activeCourses[_courseIndex]['end_date']), style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _getDaysLeft(_activeCourses[_courseIndex]['end_date']).contains('Overdue') ? Colors.red : Colors.orange)),
                     ])),
-                    // Little dots to show which course is active
-                    if (_activeCoursesList.length > 1)
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: List.generate(_activeCoursesList.length, (i) => Container(
-                          margin: const EdgeInsets.symmetric(vertical: 2),
-                          width: 6, height: 6,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: i == _courseIndex ? Colors.purple : Colors.purple.withOpacity(0.2)
-                          ),
-                        )),
-                      )
+                  ]),
+                ),
+              ),
+            ),
+          ],
+
+          // Auto-Scrolling Exams Carousel
+          if (_activeExams.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => widget.onNavigateTab(11),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 500),
+                transitionBuilder: (child, animation) => FadeTransition(opacity: animation, child: child),
+                child: Container(
+                  key: ValueKey('exam_$_examIndex'),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(color: Colors.red.withOpacity(0.1), borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.red.withOpacity(0.3))),
+                  child: Row(children: [
+                    Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.red.withOpacity(0.2), shape: BoxShape.circle), child: const Icon(Icons.school, color: Colors.red, size: 24)),
+                    const SizedBox(width: 16),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('UPCOMING EXAM', style: TextStyle(color: Colors.red, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1)),
+                      Text(_activeExams[_examIndex]['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      const SizedBox(height: 4),
+                      Text(_getDaysLeft(_activeExams[_examIndex]['exam_date']), style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: _getDaysLeft(_activeExams[_examIndex]['exam_date']).contains('Overdue') ? Colors.red : Colors.orange)),
+                    ])),
                   ]),
                 ),
               ),
@@ -254,7 +271,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
           const SizedBox(height: 16),
 
-          // 2x2 Grid (Habits, Math, Balance, Exam)
+          // Bottom Stats Grid (Habits, Math, Balance, Workout)
           Row(children: [
             Expanded(child: _miniCard('Habits', '$_habitsDone/$_habitsTotal', Icons.check_circle, Colors.orange, () => widget.onNavigateTab(7))),
             const SizedBox(width: 10),
@@ -264,7 +281,7 @@ class _DashboardPageState extends State<DashboardPage> {
           Row(children: [
             Expanded(child: _miniCard('Balance', _balanceText, Icons.wallet, Colors.pink, () => widget.onNavigateTab(6))),
             const SizedBox(width: 10),
-            Expanded(child: _miniCard('Next Exam', _nextExam != null ? _nextExam!['name'] : 'None', Icons.school, Colors.red, () => widget.onNavigateTab(11))),
+            Expanded(child: _miniCard('Workout', 'Rank ${_profile?['rank'] ?? 'E'}', Icons.fitness_center, Colors.teal, () => widget.onNavigateTab(5))),
           ]),
         ],
       ),

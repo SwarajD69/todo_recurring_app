@@ -15,6 +15,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _busy = false;
   int _dayCount = 1;
   int _streak = 1;
+  String _lastBackupText = '';
+  bool _backupDue = false;
 
   @override void initState() { super.initState(); _load(); }
 
@@ -22,11 +24,15 @@ class _SettingsPageState extends State<SettingsPage> {
     final enabled = await PinHelper.isEnabled();
     final day = await UsageHelper.dayCount();
     final streak = await UsageHelper.streak();
+    final backupText = await BackupHelper.getLastBackupStatus();
+    final backupDue = await BackupHelper.shouldRemindBackup();
     if (!mounted) return;
     setState(() {
       _pinEnabled = enabled;
       _dayCount = day;
       _streak = streak;
+      _lastBackupText = backupText;
+      _backupDue = backupDue;
     });
   }
 
@@ -71,6 +77,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _busy = true);
     try {
       await BackupHelper.shareBackup();
+      await _load(); // Refresh the backup status card (turns green)
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Backup ready — pick a destination')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Export failed: $e')));
@@ -89,8 +96,9 @@ class _SettingsPageState extends State<SettingsPage> {
     if (ok != true) return;
     setState(() => _busy = true);
     try {
-      final success = await BackupHelper.importFromFile();
-      if (success) {
+      final count = await BackupHelper.importFromFile();
+      if (count > 0) {
+        await _load();
         widget.onRefreshAll?.call();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Imported successfully')));
@@ -153,8 +161,21 @@ class _SettingsPageState extends State<SettingsPage> {
         
         const Padding(
           padding: EdgeInsets.all(16),
-          child: Text('Backup includes: tasks, quotes, notes, mocks, exams, watchlist, credentials, diary, habits, and workouts.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          child: Text('Backup includes: every table in the app — tasks, quotes, notes, mocks, math, exams, watchlist, credentials, expenses, budgets, habits, diary, skills, courses, workouts, and settings.', style: TextStyle(fontSize: 12, color: Colors.grey)),
         ),
+        if (_lastBackupText.isNotEmpty)
+          Card(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            color: _backupDue ? Colors.red.withOpacity(0.1) : Colors.green.withOpacity(0.1),
+            child: ListTile(
+              leading: Icon(_backupDue ? Icons.warning_amber : Icons.check_circle,
+                  color: _backupDue ? Colors.red : Colors.green),
+              title: Text(_backupDue ? 'Backup Overdue' : 'Backup Healthy',
+                  style: TextStyle(fontWeight: FontWeight.bold,
+                      color: _backupDue ? Colors.red : Colors.green)),
+              subtitle: Text(_lastBackupText),
+            ),
+          ),
         
         const Divider(),
         

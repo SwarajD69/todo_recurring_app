@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import '../db.dart';
 import '../models.dart';
 import '../workout_helper.dart';
 import 'workout_plan_editor.dart';
 import 'workout_history_page.dart';
-import 'exercise_progress_page.dart';
+import 'workout_journey_page.dart';
+
+const Color sysBlue = Color(0xFF0F172A);
+const Color sysCyan = Color(0xFF00E5FF);
+const Color sysText = Color(0xFFE2E8F0);
 
 class WorkoutPage extends StatefulWidget {
   const WorkoutPage({super.key});
@@ -20,9 +24,16 @@ class _WorkoutPageState extends State<WorkoutPage> {
   Map<String, dynamic>? _profile;
   Map<String, dynamic> _stats = {};
   Map<String, dynamic> _streakInfo = {};
+  int _restDays = 0;
   bool _loading = true;
 
+  // Rest Timer Variables
+  Timer? _restTimer;
+  int _restSeconds = 0;
+  bool _showRestTimer = false;
+
   @override void initState() { super.initState(); _load(); }
+  @override void dispose() { _restTimer?.cancel(); super.dispose(); }
 
   Future<void> _load() async {
     if (mounted) setState(() => _loading = true);
@@ -34,275 +45,267 @@ class _WorkoutPageState extends State<WorkoutPage> {
       _profile = await DB.getProfile();
       _stats = await DB.getWorkoutStats();
       _streakInfo = await DB.getStreakInfo();
-    } catch (e) { print('Load error: ' + e.toString()); }
+      _restDays = await DB.getRestDays();
+    } catch (e) { print('Workout load error: ' + e.toString()); }
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _editProfile() async {
-    final p = _profile ?? {};
-    final w = TextEditingController(text: '${p['weight'] ?? 68}');
-    final bf = TextEditingController(text: '${p['body_fat'] ?? 25}');
-    final goal = TextEditingController(text: '${p['goal'] ?? 'Fat Loss (Cut)'}');
-
-    final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
-      title: const Text('Edit Profile'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: w, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Weight (kg)', border: OutlineInputBorder())),
-        const SizedBox(height: 8),
-        TextField(controller: bf, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Body Fat (%)', border: OutlineInputBorder())),
-        const SizedBox(height: 8),
-        TextField(controller: goal, decoration: const InputDecoration(labelText: 'Goal', border: OutlineInputBorder())),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
-      ],
-    ));
-
-    if (ok == true) {
-      await DB.updateUserProfile({
-        'weight': double.tryParse(w.text) ?? 68.0,
-        'body_fat': double.tryParse(bf.text) ?? 25.0,
-        'goal': goal.text.trim().isEmpty ? 'Fat Loss' : goal.text.trim(),
-      });
-      await _load();
-    }
-  }
-
-  Future<void> _log(String name) async {
-    final typeEnum = WorkoutHelper.getType(name);
-    final typeStr = typeEnum.toString().split('.').last;
+  Future<void> _log(String name, String type) async {
     final lastLog = await DB.getLastLogForExercise(name);
     if (!mounted) return;
+    
     final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context, isScrollControlled: true, 
-      builder: (_) => LogSheet(exercise: name, type: typeStr, lastLog: lastLog),
+      context: context, isScrollControlled: true, backgroundColor: sysBlue,
+      builder: (_) => LogSheet(exercise: name, type: type, lastLog: lastLog),
     );
+    
     if (result != null) {
-      final oldPR = await DB.getPersonalRecord(name, typeStr);
-      await DB.insertWorkoutLog(name, result['weight'], result['reps'], result['sets'], distance: result['distance'], duration: result['duration']);
+      final oldPR = await DB.getPersonalRecord(name, type);
       
-      // XP Calculation
-      int xpGained = 0;
-      if (typeStr == 'weight') {
-        xpGained = (((result['weight'] ?? 0) * (result['reps'] ?? 0) * (result['sets'] ?? 0)) / 10).toInt();
-      } else if (typeStr == 'bodyweight') {
-        xpGained = (result['reps'] ?? 0) * (result['sets'] ?? 0) * 2;
-      } else if (typeStr == 'cardio') {
-        xpGained = ((result['distance'] ?? 0) * 10).toInt() + ((result['duration'] ?? 0) * 2);
+      // Compare with last time
+      double lastVal = 0;
+      if (lastLog != null) {
+        if (type == 'weight') lastVal = (lastLog['weight'] as num?)?.toDouble() ?? 0;
+        else if (type == 'bodyweight') lastVal = (lastLog['reps'] as num?)?.toDouble() ?? 0;
+        else if (type == 'cardio') lastVal = (lastLog['distance'] as num?)?.toDouble() ?? 0;
       }
-      if (xpGained > 0) {
-        await DB.addXpAndPoints(xpGained, xpGained ~/ 2);
-      }
-      
-      double newVal = 0;
-      if (typeStr == 'weight') newVal = result['weight'] ?? 0;
-      else if (typeStr == 'bodyweight') newVal = (result['reps'] ?? 0).toDouble();
-      else if (typeStr == 'cardio') newVal = result['distance'] ?? 0;
-      else if (typeStr == 'time') newVal = (result['duration'] ?? 0).toDouble();
 
-      if (newVal > oldPR && mounted) {
-        HapticFeedback.heavyImpact();
-        showDialog(context: context, builder: (_) => AlertDialog(
-          title: const Text('🏆 NEW PERSONAL RECORD!'),
-          content: Text('Old record: $oldPR\nNew record: $newVal'),
-          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Awesome'))],
-        ));
+      double newVal = 0;
+      if (type == 'weight') newVal = result['weight'] ?? 0;
+      else if (type == 'bodyweight') newVal = (result['reps'] ?? 0).toDouble();
+      else if (type == 'cardio') newVal = result['distance'] ?? 0;
+
+      // Base XP Calculation (Reduced)
+      int baseXp = 0;
+      if (type == 'weight') baseXp = (((result['weight'] ?? 0) * (result['reps'] ?? 0) * (result['sets'] ?? 0)) / 100).toInt();
+      else if (type == 'bodyweight') baseXp = ((result['reps'] ?? 0) * (result['sets'] ?? 0) / 10).toInt();
+      else if (type == 'cardio') baseXp = (((result['distance'] ?? 0) * 5) + ((result['duration'] ?? 0) / 2)).toInt();
+
+      // Apply Multipliers
+      int finalXp = baseXp;
+      String xpText = '+$finalXp XP';
+      
+      if (lastLog != null && newVal <= lastVal) {
+        if (newVal == lastVal) { finalXp = (baseXp * 0.5).toInt(); xpText = 'Only +$finalXp XP (Same)'; }
+        else { finalXp = (baseXp * 0.2).toInt(); xpText = 'Only +$finalXp XP (Lower)'; }
+      } else if (lastLog != null && newVal > lastVal) {
+        finalXp = (baseXp * 1.5).toInt(); xpText = '🔥 BONUS! +$finalXp XP';
       }
+
+      await DB.insertWorkoutLog(name, result['weight'], result['reps'], result['sets'], distance: result['distance'], duration: result['duration']);
+      if (finalXp > 0) await DB.addXpAndPoints(finalXp, finalXp ~/ 2);
+
+      // Check for Skill Unlock
+      final totalVol = await DB.getTotalVolumeForExercise(name);
+      for (var skill in WorkoutHelper.skillTree) {
+        if (skill.requiredExercise == name && totalVol >= skill.requiredReps) {
+          final unlocked = await DB.getUnlockedSkills();
+          if (!unlocked.contains(skill.name)) {
+            await DB.unlockSkill(skill.name);
+            if (mounted) _showSkillUnlock(skill.name, skill.description);
+          }
+        }
+      }
+
+      // Show Popups
+      if (mounted) {
+        if (newVal > oldPR) {
+          _showPRPopup(oldPR, newVal, xpText);
+        } else if (lastLog != null && newVal <= lastVal) {
+          _showWarningPopup(lastVal, newVal, xpText);
+        }
+      }
+
+      // Start Rest Timer (90 seconds)
+      _startRestTimer();
       _load();
     }
   }
 
-  @override Widget build(BuildContext context) {
-    final c = Theme.of(context);
-    final rank = _profile?['rank'] ?? 'E';
-    final xp = _profile?['xp'] ?? 0;
-    final w = _profile?['weight'] ?? 0;
-    final bf = _profile?['body_fat'] ?? 0;
-    final goal = _profile?['goal'] ?? 'Not set';
-    final streak = (_streakInfo['streak'] as int?) ?? 0;
-    final gap = (_streakInfo['gapDays'] as int?) ?? -1;
-    final lastDate = _streakInfo['lastDate'] as String?;
-
-    return _loading ? const Center(child: CircularProgressIndicator()) : ListView(padding: const EdgeInsets.all(16), children: [
-      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        const Text('Workout', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 24)),
-        Row(children: [
-          IconButton(icon: const Icon(Icons.timer), tooltip: 'Rest Timer', onPressed: () => showModalBottomSheet(context: context, builder: (_) => const RestTimerSheet())),
-          IconButton(icon: const Icon(Icons.history), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkoutHistoryPage())).then((_) => _load())),
-          IconButton(icon: const Icon(Icons.edit_calendar), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkoutPlanEditor())).then((_) => _load())),
-        ]),
-      ]),
-      const SizedBox(height: 12),
-      
-      Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [c.colorScheme.primary, c.colorScheme.secondary], begin: Alignment.topLeft, end: Alignment.bottomRight),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [BoxShadow(color: c.colorScheme.primary.withOpacity(0.3), blurRadius: 10, offset: const Offset(0, 4))],
-        ),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 24,
-                  backgroundColor: Colors.white24,
-                  child: Text(rank, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('HUNTER STATUS', style: TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
-                      Text('$w kg · $bf% BF', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
-                    ],
-                  ),
-                ),
-                IconButton(icon: const Icon(Icons.edit, color: Colors.white), onPressed: _editProfile),
-              ],
-            ),
-            const SizedBox(height: 16),
-            // XP Bar
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: (xp % 500) / 500, // Simple cycle for UI purposes
-                minHeight: 8,
-                backgroundColor: Colors.black26,
-                valueColor: const AlwaysStoppedAnimation(Colors.white),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Rank $rank', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-                Text('$xp XP', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-              ],
-            )
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
-      
-      Row(children: [
-        Expanded(child: _stat('${_stats['totalSessions']}', 'Total\nSessions', Icons.fitness_center, Colors.blue)),
-        const SizedBox(width: 8),
-        Expanded(child: _stat('${_stats['monthSessions']}', 'This\nMonth', Icons.calendar_month, Colors.purple)),
-        const SizedBox(width: 8),
-        Expanded(child: _stat('${(_stats['totalVolume'] as double).toInt()}', 'kg\nVolume', Icons.trending_up, Colors.green)),
-      ]),
-      const SizedBox(height: 12),
-      
-      Card(
-        color: streak == 0 ? Colors.grey.withOpacity(0.1) : (gap > 1 ? Colors.red.withOpacity(0.1) : Colors.orange.withOpacity(0.15)),
-        child: ListTile(
-          leading: Icon(Icons.local_fire_department, color: streak == 0 ? Colors.grey : (gap > 1 ? Colors.red : Colors.orange), size: 36),
-          title: Text(
-            streak == 0 ? 'No Streak' : (gap > 1 ? '🔥 $streak Day Streak (Paused)' : '🔥 $streak Day Streak'),
-            style: TextStyle(fontWeight: FontWeight.bold, color: streak == 0 ? Colors.grey : (gap > 1 ? Colors.red : Colors.orange)),
-          ),
-          subtitle: Text(
-            streak == 0 ? 'Log a workout to start'
-            : gap == 0 ? 'You worked out today!'
-            : gap == 1 ? 'Active yesterday. Log today to keep the streak!'
-            : '⚠️ $gap days since last workout ($lastDate). Start fresh today!',
-            style: const TextStyle(fontSize: 12),
-          ),
-        ),
-      ),
-      const SizedBox(height: 24),
-      
-      Row(children: [
-        const Icon(Icons.calendar_today, size: 18),
-        const SizedBox(width: 8),
-        Text(DateFormat('EEEE, d MMM').format(DateTime.now()), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      ]),
-      const SizedBox(height: 8),
-
-      if (_todayPlan.isEmpty)
-        Container(
-          padding: const EdgeInsets.all(24), decoration: BoxDecoration(color: Colors.grey.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
-          child: Column(children: [
-            const Text('Rest Day', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkoutPlanEditor())).then((_) => _load()), icon: const Icon(Icons.add), label: const Text('Plan Workout')),
-          ]),
-        )
-      else
-        ..._todayPlan.map((p) {
-          final name = (p['exercise'] as String?) ?? 'Unknown';
-          final logged = _todayLogs.where((l) => l['exercise'] == name).toList();
-          final isDone = logged.isNotEmpty;
-          final typeEnum = WorkoutHelper.getType(name);
-          final typeStr = typeEnum.toString().split('.').last;
-          
-          String sub = 'Tap to log';
-          if (isDone) {
-            final l = logged.first;
-            final wt = (l['weight'] as num? ?? 0).toDouble();
-            final r = (l['reps'] as int? ?? 0);
-            final s = (l['sets'] as int? ?? 0);
-            final d = (l['distance'] as num? ?? 0).toDouble();
-            final t = (l['duration'] as int? ?? 0);
-            
-            if (typeEnum == ExerciseType.weight) sub = wt > 0 ? '$s sets × $r reps @ ${wt}kg' : '$s sets × $r reps (⚠️ no weight)';
-            else if (typeEnum == ExerciseType.bodyweight) sub = '$s sets × $r reps';
-            else if (typeEnum == ExerciseType.time) sub = '$t seconds';
-            else if (typeEnum == ExerciseType.cardio) sub = '${d}km in ${t}mins';
-          }
-
-          return FutureBuilder<double>(
-            future: DB.getPersonalRecord(name, typeStr),
-            builder: (context, snap) {
-              final pr = snap.data ?? 0;
-              String prText = '';
-              if (pr > 0) {
-                final unit = typeEnum == ExerciseType.weight ? 'kg' : typeEnum == ExerciseType.cardio ? 'km' : typeEnum == ExerciseType.time ? 's' : 'reps';
-                prText = '🏆 PR: ${pr % 1 == 0 ? pr.toInt() : pr}$unit';
-              }
-              
-              return Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                color: isDone ? Colors.green.withOpacity(0.1) : null,
-                shape: RoundedRectangleBorder(side: BorderSide(color: isDone ? Colors.green : c.colorScheme.outlineVariant), borderRadius: BorderRadius.circular(12)),
-                child: ListTile(
-                  leading: CircleAvatar(backgroundColor: isDone ? Colors.green : c.colorScheme.primary.withOpacity(0.1), child: Icon(isDone ? Icons.check : Icons.fitness_center, color: isDone ? Colors.white : c.colorScheme.primary)),
-                  title: Text(name, style: TextStyle(fontWeight: FontWeight.bold, decoration: isDone ? TextDecoration.lineThrough : null)),
-                  subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(sub, style: TextStyle(color: isDone ? Colors.green[700] : null)),
-                    if (prText.isNotEmpty) Text(prText, style: const TextStyle(fontSize: 11, color: Colors.amber, fontWeight: FontWeight.bold)),
-                  ]),
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    IconButton(
-                      icon: const Icon(Icons.show_chart, size: 22, color: Colors.blue),
-                      tooltip: 'View Progress',
-                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ExerciseProgressPage(exercise: name))),
-                    ),
-                    isDone ? const SizedBox() : const Icon(Icons.play_arrow),
-                  ]),
-                  onTap: isDone ? null : () => _log(name),
-                ),
-              );
-            },
-          );
-        }),
-    ]);
+  void _startRestTimer() {
+    _restTimer?.cancel();
+    setState(() { _restSeconds = 90; _showRestTimer = true; });
+    _restTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return;
+      if (_restSeconds > 0) {
+        setState(() => _restSeconds--);
+      } else {
+        t.cancel();
+        setState(() => _showRestTimer = false);
+      }
+    });
   }
 
-  Widget _stat(String v, String l, IconData i, Color col) => Card(
-    color: col.withOpacity(0.1),
-    child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
-      Icon(i, color: col, size: 24), const SizedBox(height: 8),
-      Text(v, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: col)),
-      Text(l, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, color: Colors.grey)),
-    ])),
-  );
+  void _showPRPopup(double oldP, double newP, String xpText) {
+    showDialog(context: context, builder: (_) => AlertDialog(
+      backgroundColor: sysBlue, shape: RoundedRectangleBorder(side: const BorderSide(color: Colors.amber, width: 2), borderRadius: BorderRadius.circular(12)),
+      title: const Text('🏆 NEW RECORD!', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+      content: Text('Old: $oldP\nNew: $newP\n\n$xpText', style: const TextStyle(color: sysText)),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('ACCEPT', style: TextStyle(color: sysCyan)))],
+    ));
+  }
+
+  void _showWarningPopup(double lastV, double newV, String xpText) {
+    showDialog(context: context, builder: (_) => AlertDialog(
+      backgroundColor: sysBlue, shape: RoundedRectangleBorder(side: const BorderSide(color: Colors.red, width: 2), borderRadius: BorderRadius.circular(12)),
+      title: const Text('⚠️ SYSTEM WARNING', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+      content: Text('Lower or equal to last time.\nLast: $lastV\nToday: $newV\n\n$xpText', style: const TextStyle(color: sysText)),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('ACKNOWLEDGE', style: TextStyle(color: sysCyan)))],
+    ));
+  }
+
+  void _showSkillUnlock(String name, String desc) {
+    showDialog(context: context, builder: (_) => AlertDialog(
+      backgroundColor: sysBlue, shape: RoundedRectangleBorder(side: const BorderSide(color: sysCyan, width: 2), borderRadius: BorderRadius.circular(12)),
+      title: const Text('🔓 SKILL UNLOCKED!', style: TextStyle(color: sysCyan, fontWeight: FontWeight.bold)),
+      content: Text('You have built the foundation for:\n\n$name\n$desc', style: const TextStyle(color: sysText)),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('AWESOME', style: TextStyle(color: Colors.greenAccent)))],
+    ));
+  }
+
+  @override Widget build(BuildContext context) {
+    if (_loading) return const Scaffold(backgroundColor: sysBlue, body: Center(child: CircularProgressIndicator(color: sysCyan)));
+    
+    final rank = _profile?['rank'] ?? 'E';
+    final xp = _profile?['xp'] ?? 0;
+    final streak = (_streakInfo['streak'] as int?) ?? 0;
+    final gap = (_streakInfo['gapDays'] as int?) ?? -1;
+
+    return Scaffold(
+      backgroundColor: sysBlue,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent, elevation: 0,
+        title: const Text('[ SYSTEM : WORKOUT ]', style: TextStyle(color: sysCyan, fontWeight: FontWeight.bold, letterSpacing: 2, fontSize: 16)),
+        actions: [
+          IconButton(icon: const Icon(Icons.edit_calendar, color: sysCyan), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkoutPlanEditor())).then((_) => _load())),
+          IconButton(icon: const Icon(Icons.show_chart, color: sysCyan), tooltip: 'Rank Journey', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkoutJourneyPage()))),
+          IconButton(icon: const Icon(Icons.calendar_month, color: sysCyan), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => WorkoutHistoryPage()))),
+        ],
+      ),
+      body: Stack(
+        children: [
+          ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              // Hunter Status Card
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(border: Border.all(color: sysCyan, width: 2), borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: sysCyan.withOpacity(0.2), blurRadius: 10)]),
+                child: Column(children: [
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('HUNTER STATUS', style: TextStyle(color: sysText, fontSize: 10, letterSpacing: 2)),
+                      Text('$rank-RANK', style: const TextStyle(color: sysCyan, fontSize: 32, fontWeight: FontWeight.bold)),
+                    ]),
+                  ]),
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(value: _getProgress(xp, rank), backgroundColor: sysCyan.withOpacity(0.2), valueColor: const AlwaysStoppedAnimation(sysCyan), minHeight: 8),
+                  const SizedBox(height: 4),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Text('${_profile?['weight'] ?? 0}kg · ${_profile?['body_fat'] ?? 0}% BF', style: const TextStyle(color: sysText, fontSize: 12)),
+                    Text('$xp XP', style: const TextStyle(color: sysCyan, fontSize: 12)),
+                  ]),
+                ]),
+              ),
+              const SizedBox(height: 16),
+
+
+
+              // Streak & Stats
+              Row(children: [
+                Expanded(child: _statCard('🔥 $streak Days', 'Streak', gap > 1 ? Colors.red : Colors.orange)),
+                const SizedBox(width: 8),
+                Expanded(child: _statCard('$_restDays Days', 'Rest Days', Colors.green)),
+              ]),
+              const SizedBox(height: 24),
+
+              // Daily Quests
+              const Text('DAILY QUESTS', style: TextStyle(color: sysText, fontWeight: FontWeight.bold, letterSpacing: 2, fontSize: 12)),
+              const SizedBox(height: 8),
+              
+              if (_todayPlan.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(24), decoration: BoxDecoration(color: sysCyan.withOpacity(0.05), borderRadius: BorderRadius.circular(12), border: Border.all(color: sysCyan.withOpacity(0.2))),
+                  child: const Center(child: Text('No quests assigned for today.', style: TextStyle(color: sysText))),
+                )
+              else
+                ..._todayPlan.map((p) {
+                  final name = (p['exercise'] as String?) ?? 'Unknown';
+                  final type = (p['type'] as String?) ?? 'weight';
+                  final logged = _todayLogs.where((l) => l['exercise'] == name).toList();
+                  final isDone = logged.isNotEmpty;
+                  
+                  String sub = 'Tap to enter dungeon';
+                  if (isDone) {
+                    final l = logged.first;
+                    if (type == 'weight') sub = '${l['sets']} sets × ${l['reps']} reps @ ${l['weight']}kg';
+                    else if (type == 'bodyweight') sub = '${l['sets']} sets × ${l['reps']} reps';
+                    else if (type == 'cardio') sub = '${l['distance']} km in ${l['duration']} mins';
+                  }
+
+                  return Card(
+                    color: isDone ? Colors.green.withOpacity(0.1) : sysCyan.withOpacity(0.05),
+                    shape: RoundedRectangleBorder(side: BorderSide(color: isDone ? Colors.green : sysCyan.withOpacity(0.3)), borderRadius: BorderRadius.circular(8)),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      leading: Icon(isDone ? Icons.check_circle : Icons.play_circle_fill, color: isDone ? Colors.green : sysCyan),
+                      title: Text(name, style: TextStyle(color: isDone ? Colors.green : sysText, fontWeight: FontWeight.bold)),
+                      subtitle: Text(sub, style: TextStyle(color: isDone ? Colors.greenAccent : sysCyan.withOpacity(0.6), fontSize: 12)),
+                      onTap: isDone ? null : () => _log(name, type),
+                    ),
+                  );
+                }),
+            ],
+          ),
+          
+          // FLOATING REST TIMER
+          if (_showRestTimer)
+            Positioned(
+              bottom: 20, left: 20, right: 20,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(30), border: Border.all(color: sysCyan, width: 2), boxShadow: [BoxShadow(color: sysCyan.withOpacity(0.5), blurRadius: 15)]),
+                child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  const Text('RESTING', style: TextStyle(color: sysText, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
+                  Text('$_restSeconds s', style: const TextStyle(color: sysCyan, fontSize: 24, fontWeight: FontWeight.bold)),
+                  IconButton(icon: const Icon(Icons.close, color: Colors.grey), onPressed: () => setState(() => _showRestTimer = false)),
+                ]),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+
+  double _getProgress(int xp, String rank) {
+    int currentMin = 0;
+    int nextMax = 100000; // Default to D-Rank requirement
+
+    if (rank == 'D') { currentMin = 100000; nextMax = 10000000; }
+    else if (rank == 'C') { currentMin = 10000000; nextMax = 1000000000; }
+    else if (rank == 'B') { currentMin = 1000000000; nextMax = 100000000000; }
+    else if (rank == 'A') { currentMin = 100000000000; nextMax = 10000000000000; }
+    else if (rank == 'S') return 1.0; // Max rank
+
+    if (xp <= currentMin) return 0.0;
+    if (xp >= nextMax) return 1.0;
+    return (xp - currentMin) / (nextMax - currentMin);
+  }
+
+  Widget _statCard(String value, String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(8), border: Border.all(color: color.withOpacity(0.3))),
+      child: Column(children: [
+        Text(value, style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.bold)),
+        Text(label, style: const TextStyle(color: sysText, fontSize: 10)),
+      ]),
+    );
+  }
 }
 
+// Logging Bottom Sheet
 class LogSheet extends StatefulWidget {
   final String exercise; final String type; final Map<String, dynamic>? lastLog;
   const LogSheet({super.key, required this.exercise, required this.type, this.lastLog});
@@ -311,7 +314,6 @@ class LogSheet extends StatefulWidget {
 
 class _LogSheetState extends State<LogSheet> {
   late TextEditingController _w, _r, _s, _d, _t;
-  bool _warn = false;
 
   @override void initState() {
     super.initState();
@@ -321,99 +323,40 @@ class _LogSheetState extends State<LogSheet> {
     _s = TextEditingController(text: l != null ? '${l['sets']}' : '3');
     _d = TextEditingController(text: l != null ? '${l['distance']}' : '5');
     _t = TextEditingController(text: l != null ? '${l['duration']}' : '30');
-    _w.addListener(_check); _r.addListener(_check);
   }
-
-  void _check() {
-    if (widget.lastLog == null) return;
-    setState(() {
-      if (widget.type == 'weight') _warn = (double.tryParse(_w.text) ?? 0) < ((widget.lastLog!['weight'] as num?)?.toDouble() ?? 0);
-      else if (widget.type == 'bodyweight') _warn = (int.tryParse(_r.text) ?? 0) < ((widget.lastLog!['reps'] as int?) ?? 0);
-    });
-  }
-
-  @override void dispose() { _w.dispose(); _r.dispose(); _s.dispose(); _d.dispose(); _t.dispose(); super.dispose(); }
 
   @override Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+      padding: EdgeInsets.fromLTRB(16, 24, 16, MediaQuery.of(context).viewInsets.bottom + 24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(widget.exercise, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
-        const SizedBox(height: 16),
-        if (_warn) Container(padding: const EdgeInsets.all(8), margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: Colors.orange.withOpacity(0.2), borderRadius: BorderRadius.circular(8)), child: const Text('Warning: Lower than last time!', style: TextStyle(color: Colors.orange, fontSize: 12))),
+        Text('CLEAR DUNGEON: ${widget.exercise.toUpperCase()}', style: const TextStyle(color: sysCyan, fontSize: 16, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+        const SizedBox(height: 24),
         
-        if (widget.type == 'weight') Row(children: [_in(_w, 'Weight (kg)'), const SizedBox(width: 8), _in(_r, 'Reps'), const SizedBox(width: 8), _in(_s, 'Sets')])
-        else if (widget.type == 'bodyweight') Row(children: [_in(_r, 'Reps'), const SizedBox(width: 8), _in(_s, 'Sets')])
-        else if (widget.type == 'time') _in(_t, 'Time (Seconds)')
-        else if (widget.type == 'cardio') Row(children: [_in(_d, 'Distance (km)'), const SizedBox(width: 8), _in(_t, 'Time (Mins)')]),
+        if (widget.type == 'weight')
+          Row(children: [_in(_w, 'Weight'), const SizedBox(width: 8), _in(_r, 'Reps'), const SizedBox(width: 8), _in(_s, 'Sets')])
+        else if (widget.type == 'bodyweight')
+          Row(children: [_in(_r, 'Reps'), const SizedBox(width: 8), _in(_s, 'Sets')])
+        else if (widget.type == 'time')
+          _in(_t, 'Seconds')
+        else if (widget.type == 'cardio')
+          Row(children: [_in(_d, 'Distance (km)'), const SizedBox(width: 8), _in(_t, 'Mins')]),
 
-        const SizedBox(height: 20),
-        FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)), onPressed: () {
-          Navigator.pop(context, {
-            'weight': widget.type == 'weight' ? double.tryParse(_w.text) : null,
-            'reps': (widget.type == 'weight' || widget.type == 'bodyweight') ? int.tryParse(_r.text) : null,
-            'sets': (widget.type == 'weight' || widget.type == 'bodyweight') ? int.tryParse(_s.text) : null,
-            'distance': widget.type == 'cardio' ? double.tryParse(_d.text) : null,
-            'duration': (widget.type == 'time' || widget.type == 'cardio') ? int.tryParse(_t.text) : null,
-          });
-        }, child: const Text('Save Log')),
+        const SizedBox(height: 24),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: sysCyan, foregroundColor: sysBlue, minimumSize: const Size.fromHeight(50)),
+          onPressed: () {
+            Navigator.pop(context, {
+              'weight': widget.type == 'weight' ? double.tryParse(_w.text) : null,
+              'reps': (widget.type == 'weight' || widget.type == 'bodyweight') ? int.tryParse(_r.text) : null,
+              'sets': (widget.type == 'weight' || widget.type == 'bodyweight') ? int.tryParse(_s.text) : null,
+              'distance': widget.type == 'cardio' ? double.tryParse(_d.text) : null,
+              'duration': (widget.type == 'time' || widget.type == 'cardio') ? int.tryParse(_t.text) : null,
+            });
+          }, 
+          child: const Text('SAVE LOG', style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.5))
+        ),
       ]),
     );
   }
-  Widget _in(TextEditingController c, String l) => Expanded(child: TextField(controller: c, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: l, border: const OutlineInputBorder())));
-}
-
-class RestTimerSheet extends StatefulWidget {
-  const RestTimerSheet({super.key});
-  @override State<RestTimerSheet> createState() => _RestTimerSheetState();
-}
-
-class _RestTimerSheetState extends State<RestTimerSheet> {
-  int _seconds = 60;
-  bool _isRunning = false;
-  Timer? _timer;
-
-  @override void dispose() { _timer?.cancel(); super.dispose(); }
-
-  void _toggle() {
-    if (_isRunning) {
-      _timer?.cancel();
-      setState(() => _isRunning = false);
-    } else {
-      setState(() => _isRunning = true);
-      _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-        if (!mounted) return;
-        if (_seconds > 0) {
-          setState(() => _seconds--);
-        } else {
-          t.cancel();
-          setState(() => _isRunning = false);
-          Navigator.pop(context);
-        }
-      });
-    }
-  }
-
-  @override Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('REST TIMER', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 2)),
-        const SizedBox(height: 24),
-        Text('$_seconds s', style: const TextStyle(fontSize: 64, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 24),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [30, 60, 90, 120].map((s) => OutlinedButton(
-          onPressed: () { _timer?.cancel(); setState(() { _seconds = s; _isRunning = false; }); },
-          child: Text('${s}s'),
-        )).toList()),
-        const SizedBox(height: 32),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: _isRunning ? Colors.red : Colors.green, minimumSize: const Size(200, 50)),
-          onPressed: _toggle,
-          icon: Icon(_isRunning ? Icons.pause : Icons.play_arrow),
-          label: Text(_isRunning ? 'STOP' : 'START', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        )
-      ]),
-    );
-  }
+  Widget _in(TextEditingController c, String l) => Expanded(child: TextField(controller: c, keyboardType: const TextInputType.numberWithOptions(decimal: true), style: const TextStyle(color: sysText), decoration: InputDecoration(labelText: l, labelStyle: const TextStyle(color: sysCyan), enabledBorder: const OutlineInputBorder(borderSide: BorderSide(color: sysCyan)))));
 }
