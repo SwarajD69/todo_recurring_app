@@ -42,63 +42,45 @@ class _WorkoutHistoryPageState extends State<WorkoutHistoryPage> {
         backgroundColor: Colors.transparent, elevation: 0,
         title: Text(DateFormat('MMMM yyyy').format(_selectedDate), style: const TextStyle(color: sysCyan, fontWeight: FontWeight.bold)),
       ),
-      body: _loading ? const Center(child: CircularProgressIndicator(color: sysCyan)) : Column(
-        children: [
-          // Calendar Grid
-          Container(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: List.generate(7, (i) {
-                final day = DateTime.now().subtract(Duration(days: 6 - i));
-                final ds = DateFormat('yyyy-MM-dd').format(day);
-                final hasLog = _groupedLogs.containsKey(ds);
-                final isSelected = DateFormat('yyyy-MM-dd').format(_selectedDate) == ds;
-                
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedDate = day),
-                  child: Column(children: [
-                    Text(DateFormat('E').format(day), style: const TextStyle(color: sysText, fontSize: 10)),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: isSelected ? sysCyan : (hasLog ? Colors.green.withOpacity(0.2) : Colors.transparent),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: isSelected ? sysCyan : (hasLog ? Colors.green : Colors.grey.withOpacity(0.3))),
-                      ),
-                      child: Text('${day.day}', style: TextStyle(color: isSelected ? sysBlue : sysText, fontWeight: FontWeight.bold)),
-                    ),
-                  ]),
-                );
-              }),
-            ),
-          ),
-          const Divider(color: Colors.grey, height: 1),
-          
-          // Logs for Selected Day
-          Expanded(
-            child: _selectedLogs.isEmpty 
-              ? const Center(child: Text('No logs for this day.', style: TextStyle(color: sysText)))
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _selectedLogs.length,
-                  itemBuilder: (_, i) {
-                    final log = _selectedLogs[i];
-                    return Card(
-                      color: sysCyan.withOpacity(0.05),
-                      shape: RoundedRectangleBorder(side: BorderSide(color: sysCyan.withOpacity(0.3)), borderRadius: BorderRadius.circular(8)),
-                      child: ListTile(
-                        leading: const Icon(Icons.fitness_center, color: sysCyan),
-                        title: Text(log['exercise'], style: const TextStyle(color: sysText, fontWeight: FontWeight.bold)),
-                        subtitle: Text('${log['sets']}x${log['reps']} @ ${log['weight']}kg', style: const TextStyle(color: sysCyan)),
-                      ),
-                    );
-                  },
+      body: _loading ? const Center(child: CircularProgressIndicator(color: sysCyan)) : Column(children: [
+        Container(padding: const EdgeInsets.all(16), child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: List.generate(7, (i) {
+          final day = DateTime.now().subtract(Duration(days: 6 - i));
+          final ds = DateFormat('yyyy-MM-dd').format(day);
+          final hasLog = _groupedLogs.containsKey(ds);
+          final isSelected = DateFormat('yyyy-MM-dd').format(_selectedDate) == ds;
+          return GestureDetector(
+            onTap: () => setState(() => _selectedDate = day),
+            child: Column(children: [
+              Text(DateFormat('E').format(day), style: const TextStyle(color: sysText, fontSize: 10)),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isSelected ? sysCyan : (hasLog ? Colors.green.withOpacity(0.2) : Colors.transparent),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: isSelected ? sysCyan : (hasLog ? Colors.green : Colors.grey.withOpacity(0.3))),
                 ),
-          ),
-        ],
-      ),
+                child: Text('${day.day}', style: TextStyle(color: isSelected ? sysBlue : sysText, fontWeight: FontWeight.bold)),
+              ),
+            ]),
+          );
+        }))),
+        const Divider(color: Colors.grey, height: 1),
+        Expanded(child: _selectedLogs.isEmpty
+          ? const Center(child: Text('No logs for this day.', style: TextStyle(color: sysText)))
+          : ListView.builder(padding: const EdgeInsets.all(16), itemCount: _selectedLogs.length, itemBuilder: (_, i) {
+              final log = _selectedLogs[i];
+              return Card(
+                color: sysCyan.withOpacity(0.05),
+                shape: RoundedRectangleBorder(side: BorderSide(color: sysCyan.withOpacity(0.3)), borderRadius: BorderRadius.circular(8)),
+                child: ListTile(
+                  leading: const Icon(Icons.fitness_center, color: sysCyan),
+                  title: Text(log['exercise'], style: const TextStyle(color: sysText, fontWeight: FontWeight.bold)),
+                  subtitle: Text('${log['sets']}x${log['reps']} @ ${log['weight']}kg', style: const TextStyle(color: sysCyan)),
+                ),
+              );
+            })),
+      ]),
     );
   }
 }

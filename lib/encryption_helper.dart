@@ -17,7 +17,6 @@ class EncryptionHelper {
     _encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
   }
 
-  /// Format: <iv-b64>:<cipher-b64>
   static String encrypt(String plaintext) {
     if (plaintext.isEmpty || _encrypter == null) return plaintext;
     final iv = enc.IV.fromSecureRandom(16);
@@ -28,11 +27,9 @@ class EncryptionHelper {
   static String decrypt(String stored) {
     if (stored.isEmpty || _encrypter == null) return stored;
     final parts = stored.split(':');
-    if (parts.length != 2) return stored; // legacy plaintext
+    if (parts.length != 2) return stored;
     try {
       return _encrypter!.decrypt64(parts[1], iv: enc.IV.fromBase64(parts[0]));
-    } catch (_) {
-      return stored;
-    }
+    } catch (_) { return stored; }
   }
 }

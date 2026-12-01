@@ -1,33 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../models.dart';
 import '../db.dart';
 import '../notification_helper.dart';
-import '../stats_page.dart';
 
 class TasksPage extends StatefulWidget {
   final VoidCallback? onRefreshAll;
-  final VoidCallback? onNavigateToMath;
-  const TasksPage({super.key,
-    this.onRefreshAll, this.onNavigateToMath});
+  const TasksPage({super.key, this.onRefreshAll});
   @override State<TasksPage> createState() => TasksPageState();
 }
 
 class TasksPageState extends State<TasksPage> {
   DateTime _sel = DateTime.now();
-  List<DayTask> _tasks = []; 
+  List<DayTask> _tasks = [];
   Map<int, int> _streaks = {};
   int _todayMathDone = 0;
   int _mathGoal = 15;
-  bool _loading = true; 
+  bool _loading = true;
   bool _showSkipped = false;
 
-  @override 
-  void initState() { 
-    super.initState(); 
-    _load(); 
-  }
+  @override void initState() { super.initState(); _load(); }
 
   Future<void> refresh() => _load();
 
@@ -36,26 +28,16 @@ class TasksPageState extends State<TasksPage> {
     final l = await DB.forDate(_sel);
     final s = await DB.streaks(DateTime.now());
     final mathDone = (await DB.todayCompletedTopics()).length;
-    final sp = await SharedPreferences.getInstance();
-    final goal = sp.getInt('math_goal') ?? 15;
-    
     await DB.logDaily(_sel, l.length, l.where((t) => t.done).length);
-    
-    setState(() {
-      _tasks = l; _streaks = s;
-      _todayMathDone = mathDone; _mathGoal = goal; _loading = false;
-    });
-    
+    setState(() { _tasks = l; _streaks = s; _todayMathDone = mathDone; _loading = false; });
     NotificationHelper.syncAll();
   }
-  
+
   void _shift(int d) { setState(() => _sel = _sel.add(Duration(days: d))); _load(); }
-  
   Future<void> _pickDate() async {
     final p = await showDatePicker(context: context, initialDate: _sel, firstDate: DateTime(2020), lastDate: DateTime(2100));
     if (p != null) { setState(() => _sel = p); _load(); }
   }
-  
   Future<void> _onReorder(int oldI, int newI) async {
     if (newI > oldI) newI--;
     final moved = _tasks.removeAt(oldI); _tasks.insert(newI, moved); setState(() {});
@@ -68,24 +50,18 @@ class TasksPageState extends State<TasksPage> {
     else ord = (prev + next) ~/ 2;
     await DB.updateSortOrder(moved.todo.id!, ord);
   }
-  
   Future<void> openAddSheet({Todo? existing}) => _openSheet(existing: existing);
-
   Future<void> _openSheet({Todo? existing}) async {
-    final s = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
-      builder: (_) => AddTodoSheet(initialDate: _sel, existing: existing));
+    final s = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => AddTodoSheet(initialDate: _sel, existing: existing));
     if (s == true) _load();
   }
-  
   Future<void> _openOverride(DayTask dt) async {
-    final r = await showModalBottomSheet<Map<String, dynamic>?>(context: context, isScrollControlled: true,
-      builder: (_) => OverrideSheet(dt: dt));
+    final r = await showModalBottomSheet<Map<String, dynamic>?>(context: context, isScrollControlled: true, builder: (_) => OverrideSheet(dt: dt));
     if (r == null) return;
     if (r['reset'] == true) await DB.removeOverride(dt.todo.id!, _sel);
     else await DB.setOverride(dt.todo.id!, _sel, r['title'] as String, r['description'] as String?, r['dueTime'] as String?);
     _load();
   }
-  
   Future<void> _confirmDelete(Todo t) async {
     final ok = await showDialog<bool>(context: context, builder: (_) => AlertDialog(
       title: const Text('Delete this task?'),
@@ -96,21 +72,13 @@ class TasksPageState extends State<TasksPage> {
       ]));
     if (ok == true) { await DB.delete(t.id!); _load(); }
   }
-  
   Future<void> _openMenu(DayTask dt) async {
-    final a = await showModalBottomSheet<String>(context: context, builder: (_) => SafeArea(child: Column(
-      mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: const Icon(Icons.edit), title: const Text('Edit series'), onTap: () => Navigator.pop(context, 'edit')),
-        if (!dt.carriedOver) ListTile(leading: Icon(dt.overridden ? Icons.restart_alt : Icons.tune),
-          title: Text(dt.overridden ? 'Reset to series default' : 'Override this day'),
-          onTap: () => Navigator.pop(context, 'override')),
-        ListTile(leading: Icon(dt.skipped ? Icons.undo : Icons.event_busy_outlined),
-          title: Text(dt.skipped ? 'Unskip this day' : 'Skip this day'),
-          onTap: () => Navigator.pop(context, 'skip')),
-        ListTile(leading: const Icon(Icons.delete_outline, color: Colors.red),
-          title: const Text('Delete series', style: TextStyle(color: Colors.red)),
-          onTap: () => Navigator.pop(context, 'delete')),
-      ])));
+    final a = await showModalBottomSheet<String>(context: context, builder: (_) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      ListTile(leading: const Icon(Icons.edit), title: const Text('Edit series'), onTap: () => Navigator.pop(context, 'edit')),
+      if (!dt.carriedOver) ListTile(leading: Icon(dt.overridden ? Icons.restart_alt : Icons.tune), title: Text(dt.overridden ? 'Reset to series default' : 'Override this day'), onTap: () => Navigator.pop(context, 'override')),
+      ListTile(leading: Icon(dt.skipped ? Icons.undo : Icons.event_busy_outlined), title: Text(dt.skipped ? 'Unskip this day' : 'Skip this day'), onTap: () => Navigator.pop(context, 'skip')),
+      ListTile(leading: const Icon(Icons.delete_outline, color: Colors.red), title: const Text('Delete series', style: TextStyle(color: Colors.red)), onTap: () => Navigator.pop(context, 'delete')),
+    ])));
     if (a == 'edit') await _openSheet(existing: dt.todo);
     if (a == 'override') await _openOverride(dt);
     if (a == 'skip') {
@@ -120,13 +88,11 @@ class TasksPageState extends State<TasksPage> {
     }
     if (a == 'delete') await _confirmDelete(dt.todo);
   }
-  
   Color _pc(int p) => p == 1 ? Colors.red : p == 2 ? Colors.orange : Colors.blue;
   String _t12(String hhmm) {
     final h = int.parse(hhmm.split(':')[0]); final m = int.parse(hhmm.split(':')[1]);
     return '${h % 12 == 0 ? 12 : h % 12}:${m.toString().padLeft(2, '0')} ${h >= 12 ? "PM" : "AM"}';
   }
-  
   String _sub(DayTask dt) {
     const n = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     final t = dt.todo; final e = t.endDate != null ? ' · until ${t.endDate}' : '';
@@ -146,116 +112,74 @@ class TasksPageState extends State<TasksPage> {
     final label = DateFormat('EEEE, d MMM yyyy').format(_sel);
     final vis = _showSkipped ? _tasks : _tasks.where((t) => !t.skipped).toList();
     final skipped = _tasks.where((t) => t.skipped).length;
-    
+
     return Scaffold(
       appBar: AppBar(title: const Text('My Tasks'), actions: [
-        if (skipped > 0)
-          IconButton(icon: Icon(_showSkipped ? Icons.visibility : Icons.visibility_off),
-            onPressed: () => setState(() => _showSkipped = !_showSkipped)),
-        IconButton(icon: const Icon(Icons.insights), tooltip: 'My Progress',
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatsPage()))),
+        if (skipped > 0) IconButton(icon: Icon(_showSkipped ? Icons.visibility : Icons.visibility_off), onPressed: () => setState(() => _showSkipped = !_showSkipped)),
         IconButton(icon: const Icon(Icons.calendar_month), onPressed: _pickDate),
       ]),
       body: Column(children: [
-        Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: widget.onNavigateToMath,
-          child: Container(width: double.infinity, padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [
-                Colors.green.withOpacity(0.12),
-                Colors.teal.withOpacity(0.08)]),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.green.withOpacity(0.3))),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                const Icon(Icons.calculate, color: Colors.green, size: 20),
-                const SizedBox(width: 8),
-                const Text("Today's Math Goal",
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                const Spacer(),
-                Text('$_todayMathDone / $_mathGoal',
-                  style: TextStyle(fontWeight: FontWeight.bold,
-                    color: _todayMathDone >= _mathGoal ? Colors.green : Colors.orange)),
-              ]),
-              const SizedBox(height: 6),
-              ClipRRect(borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: (_todayMathDone / _mathGoal).clamp(0.0, 1.0),
-                  minHeight: 6,
-                  backgroundColor: Colors.green.withOpacity(0.15),
-                  valueColor: AlwaysStoppedAnimation(
-                    _todayMathDone >= _mathGoal ? Colors.green : Colors.orange))),
-              const SizedBox(height: 4),
-              Text(
-                _todayMathDone >= _mathGoal
-                  ? '✅ All topics done!'
-                  : '${_mathGoal - _todayMathDone} topics to go',
-                style: const TextStyle(fontSize: 11, color: Colors.grey)),
-            ]))),
-        ),
+        Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: Container(
+          width: double.infinity, padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.green.withOpacity(0.12), Colors.teal.withOpacity(0.08)]), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.green.withOpacity(0.3))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Icon(Icons.calculate, color: Colors.green, size: 20), const SizedBox(width: 8),
+              const Text("Today's Math Goal", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              const Spacer(),
+              Text('$_todayMathDone / $_mathGoal', style: TextStyle(fontWeight: FontWeight.bold, color: _todayMathDone >= _mathGoal ? Colors.green : Colors.orange)),
+            ]),
+            const SizedBox(height: 6),
+            ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: (_todayMathDone / _mathGoal).clamp(0.0, 1.0), minHeight: 6, backgroundColor: Colors.green.withOpacity(0.15), valueColor: AlwaysStoppedAnimation(_todayMathDone >= _mathGoal ? Colors.green : Colors.orange))),
+            const SizedBox(height: 4),
+            Text(_todayMathDone >= _mathGoal ? '✅ All topics done!' : '${_mathGoal - _todayMathDone} topics to go', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          ]),
+        )),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: Row(children: [
           IconButton(icon: const Icon(Icons.chevron_left), onPressed: () => _shift(-1)),
           Expanded(child: Center(child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)))),
           IconButton(icon: const Icon(Icons.chevron_right), onPressed: () => _shift(1)),
         ])),
         const Divider(height: 1),
-        Expanded(child: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : vis.isEmpty
-            ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(
-                _tasks.isEmpty ? 'No tasks for this day.\nTap + to add one.' : 'All tasks hidden or skipped.',
-                textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey))))
-            : ReorderableListView.builder(
-                buildDefaultDragHandles: false, itemCount: vis.length, onReorder: _onReorder,
-                itemBuilder: (_, i) {
-                  final dt = vis[i]; final t = dt.todo;
-                  final strike = dt.done || dt.skipped;
-                  final streak = t.recurrence == 'daily' ? (_streaks[t.id] ?? 0) : 0;
-                  return Card(key: ValueKey('${t.id}_${dt.carriedOverFrom?.toIso8601String() ?? 'n'}'), margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    color: dt.carriedOver ? Colors.orange.withOpacity(0.1) : null,
-                    child: ListTile(
-                      leading: Checkbox(value: dt.done,
-                        onChanged: dt.skipped ? null : (v) async {
-                          final target = dt.carriedOverFrom ?? _sel;
-                          await DB.toggleDone(t.id!, target, v!);
-                          _load();
-                        }),
-                      title: Row(children: [
-                        Container(width: 22, height: 22,
-                          decoration: BoxDecoration(color: _pc(t.priority), shape: BoxShape.circle),
-                          alignment: Alignment.center,
-                          child: Text('${t.priority}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))),
-                        const SizedBox(width: 8),
-                        Expanded(child: Text(dt.displayTitle, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(decoration: strike ? TextDecoration.lineThrough : null,
-                            color: dt.skipped ? Colors.orange : (dt.done ? Colors.grey : null)))),
-                        if (streak > 0) ...[
-                          const SizedBox(width: 6),
-                          const Icon(Icons.local_fire_department, color: Colors.orange, size: 16),
-                          Text('$streak', style: const TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.bold))],
-                      ]),
-                      subtitle: Text(_sub(dt), style: TextStyle(fontSize: 12, color: dt.skipped ? Colors.orange : null)),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
-                        IconButton(icon: const Icon(Icons.more_vert), onPressed: () => _openMenu(dt)),
-                      ]),
-                      onLongPress: () => _openMenu(dt),
-                    ));
-                }))
+        Expanded(child: _loading ? const Center(child: CircularProgressIndicator())
+          : vis.isEmpty ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(_tasks.isEmpty ? 'No tasks for this day.\nTap + to add one.' : 'All tasks hidden or skipped.', textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey))))
+          : ReorderableListView.builder(
+              buildDefaultDragHandles: false, itemCount: vis.length, onReorder: _onReorder,
+              itemBuilder: (_, i) {
+                final dt = vis[i]; final t = dt.todo;
+                final strike = dt.done || dt.skipped;
+                final streak = t.recurrence == 'daily' ? (_streaks[t.id] ?? 0) : 0;
+                return Card(key: ValueKey('${t.id}_${dt.carriedOverFrom?.toIso8601String() ?? 'n'}'), margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), color: dt.carriedOver ? Colors.orange.withOpacity(0.1) : null,
+                  child: ListTile(
+                    leading: Checkbox(value: dt.done, onChanged: dt.skipped ? null : (v) async {
+                      final target = dt.carriedOverFrom ?? _sel;
+                      await DB.toggleDone(t.id!, target, v!);
+                      _load();
+                    }),
+                    title: Row(children: [
+                      Container(width: 22, height: 22, decoration: BoxDecoration(color: _pc(t.priority), shape: BoxShape.circle), alignment: Alignment.center, child: Text('${t.priority}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold))),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(dt.displayTitle, overflow: TextOverflow.ellipsis, style: TextStyle(decoration: strike ? TextDecoration.lineThrough : null, color: dt.skipped ? Colors.orange : (dt.done ? Colors.grey : null)))),
+                      if (streak > 0) ...[
+                        const SizedBox(width: 6),
+                        const Icon(Icons.local_fire_department, color: Colors.orange, size: 16),
+                        Text('$streak', style: const TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.bold)),
+                      ],
+                    ]),
+                    subtitle: Text(_sub(dt), style: TextStyle(fontSize: 12, color: dt.skipped ? Colors.orange : null)),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
+                      IconButton(icon: const Icon(Icons.more_vert), onPressed: () => _openMenu(dt)),
+                    ]),
+                    onLongPress: () => _openMenu(dt),
+                  ));
+              }))
       ]),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'tasks_page_fab',
-        
-        onPressed: () => _openSheet(), child: const Icon(Icons.add)),
+      floatingActionButton: FloatingActionButton(onPressed: () => _openSheet(), child: const Icon(Icons.add)),
     );
   }
 }
 
-// ============================================
-// ADD/EDIT SHEET & OVERRIDE SHEET 
-// (Included here so you don't lose them)
-// ============================================
 class AddTodoSheet extends StatefulWidget {
   final DateTime initialDate; final Todo? existing;
   const AddTodoSheet({super.key, required this.initialDate, this.existing});
@@ -294,11 +218,7 @@ class _AddTodoSheetState extends State<AddTodoSheet> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pick at least one weekday'))); return;
     }
     setState(() => _saving = true);
-    final todo = Todo(id: widget.existing?.id, title: t,
-      description: _de.text.trim().isEmpty ? null : _de.text.trim(),
-      date: fmtDate(_start), endDate: _end != null ? fmtDate(_end!) : null,
-      recurrence: _rec, weekdays: _rec == 'weekly' ? (_wd.toList()..sort()) : const [],
-      priority: _pri, sortOrder: widget.existing?.sortOrder ?? 0, dueTime: _time);
+    final todo = Todo(id: widget.existing?.id, title: t, description: _de.text.trim().isEmpty ? null : _de.text.trim(), date: fmtDate(_start), endDate: _end != null ? fmtDate(_end!) : null, recurrence: _rec, weekdays: _rec == 'weekly' ? (_wd.toList()..sort()) : const [], priority: _pri, sortOrder: widget.existing?.sortOrder ?? 0, dueTime: _time);
     if (widget.existing == null) await DB.insert(todo); else await DB.update(todo);
     if (mounted) Navigator.of(context).pop(true);
   }
@@ -322,10 +242,7 @@ class _AddTodoSheetState extends State<AddTodoSheet> {
         const SizedBox(height: 8),
         const Text('Priority', style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        Wrap(spacing: 8, children: [for (final p in [1, 2, 3])
-          ChoiceChip(label: Text('$p ${p == 1 ? "High" : p == 2 ? "Med" : "Low"}'),
-            selected: _pri == p, selectedColor: _pc(p).withOpacity(0.3),
-            onSelected: (_) => setState(() => _pri = p))]),
+        Wrap(spacing: 8, children: [for (final p in [1, 2, 3]) ChoiceChip(label: Text('$p ${p == 1 ? "High" : p == 2 ? "Med" : "Low"}'), selected: _pri == p, selectedColor: _pc(p).withOpacity(0.3), onSelected: (_) => setState(() => _pri = p))]),
         const SizedBox(height: 8),
         const Text('Repeat', style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
@@ -335,9 +252,7 @@ class _AddTodoSheetState extends State<AddTodoSheet> {
           ChoiceChip(label: const Text('Weekly'), selected: _rec == 'weekly', onSelected: (_) => setState(() => _rec = 'weekly'))]),
         if (_rec == 'weekly') ...[
           const SizedBox(height: 12),
-          Wrap(spacing: 6, children: [for (var d = 1; d <= 7; d++)
-            FilterChip(label: Text(_dl[d]), selected: _wd.contains(d),
-              onSelected: (s) => setState(() { if (s) _wd.add(d); else _wd.remove(d); }))]),
+          Wrap(spacing: 6, children: [for (var d = 1; d <= 7; d++) FilterChip(label: Text(_dl[d]), selected: _wd.contains(d), onSelected: (s) => setState(() { if (s) _wd.add(d); else _wd.remove(d); }))]),
           const SizedBox(height: 8),
           Wrap(spacing: 6, children: [
             ActionChip(label: const Text('Mon–Fri'), onPressed: () => setState(() => _wd = {1, 2, 3, 4, 5})),
@@ -346,9 +261,7 @@ class _AddTodoSheetState extends State<AddTodoSheet> {
             ActionChip(label: const Text('Weekend'), onPressed: () => setState(() => _wd = {6, 7}))]),
         ],
         const SizedBox(height: 16),
-        FilledButton(onPressed: _saving ? null : _save,
-          child: _saving ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-            : Text(widget.existing == null ? 'Save task' : 'Update task')),
+        FilledButton(onPressed: _saving ? null : _save, child: _saving ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(widget.existing == null ? 'Save task' : 'Update task')),
         const SizedBox(height: 8),
       ])));
   }
@@ -381,15 +294,13 @@ class _OverrideSheetState extends State<OverrideSheet> {
         const SizedBox(height: 12),
         TextField(controller: _de, decoration: const InputDecoration(labelText: 'Description for this day', border: OutlineInputBorder())),
         const SizedBox(height: 12),
-        Row(children: [Expanded(child: Text(_time == null ? 'Time: not set' : 'Time: $_time')),
-          TextButton.icon(onPressed: _pickT, icon: const Icon(Icons.access_time), label: const Text('Set')),
+        Row(children: [Expanded(child: Text(_time == null ? 'Time: not set' : 'Time: $_time')), TextButton.icon(onPressed: _pickT, icon: const Icon(Icons.access_time), label: const Text('Set')),
           if (_time != null) IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(() => _time = null))]),
         const SizedBox(height: 16),
         FilledButton(onPressed: _saving ? null : () {
           if (_ti.text.trim().isEmpty) return;
           setState(() => _saving = true);
-          Navigator.of(c).pop({'title': _ti.text.trim(),
-            'description': _de.text.trim().isEmpty ? null : _de.text.trim(), 'dueTime': _time});
+          Navigator.of(c).pop({'title': _ti.text.trim(), 'description': _de.text.trim().isEmpty ? null : _de.text.trim(), 'dueTime': _time});
         }, child: const Text('Save override')),
         const SizedBox(height: 8),
         OutlinedButton(onPressed: () => Navigator.of(c).pop({'reset': true}), child: const Text('Reset to series default')),

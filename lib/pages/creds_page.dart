@@ -21,10 +21,7 @@ class _CredsPageState extends State<CredsPage> {
   }
 
   Future<void> _addOrEdit({Map<String, dynamic>? existing}) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context, isScrollControlled: true, 
-      builder: (_) => EditCredSheet(existing: existing)
-    );
+    final saved = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => EditCredSheet(existing: existing));
     if (saved == true) _load();
   }
 
@@ -64,67 +61,52 @@ class _CredsPageState extends State<CredsPage> {
       appBar: AppBar(title: const Text('Credentials')),
       body: _loading ? const Center(child: CircularProgressIndicator())
         : _creds.isEmpty ? const Center(child: Text('No credentials saved.\nTap + to add one.', textAlign: TextAlign.center))
-        : ListView.builder(
-            padding: const EdgeInsets.only(bottom: 100),
-            itemCount: _creds.length,
-            itemBuilder: (_, i) {
-              final cr = _creds[i];
-              final id = cr['id'] as int;
-              final isVisible = _visible.contains(id);
-              final pw = cr['password'] as String? ?? '';
-
-              return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      CircleAvatar(child: Icon(_iconFor(cr['media'] ?? ''), size: 20)),
-                      const SizedBox(width: 12),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${cr['media']}${cr['account_name'] != null ? " · ${cr['account_name']}" : ""}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                        if (cr['username'] != null) Text(cr['username'], style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                      ])),
-                      PopupMenuButton<String>(
-                        onSelected: (v) { if (v == 'edit') _addOrEdit(existing: cr); if (v == 'delete') _delete(id); },
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                          const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
-                        ],
-                      ),
-                    ]),
-                    const SizedBox(height: 12),
-                    if (cr['phone'] != null) _copyRow(Icons.phone, cr['phone'], 'Phone'),
-                    if (cr['link'] != null) _copyRow(Icons.link, cr['link'], 'Link'),
-                    if (pw.isNotEmpty) Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(children: [
-                        const Icon(Icons.lock, size: 18, color: Colors.grey),
-                        const SizedBox(width: 8),
-                        Expanded(child: Text(isVisible ? pw : '•' * pw.length, style: const TextStyle(fontFamily: 'monospace', fontSize: 14))),
-                        IconButton(icon: Icon(isVisible ? Icons.visibility_off : Icons.visibility, size: 18), onPressed: () => setState(() => isVisible ? _visible.remove(id) : _visible.add(id))),
-                        IconButton(icon: const Icon(Icons.copy, size: 18, color: Colors.blue), onPressed: () => _copy(pw, 'Password')),
-                      ]),
-                    ),
+        : ListView.builder(padding: const EdgeInsets.only(bottom: 100), itemCount: _creds.length, itemBuilder: (_, i) {
+            final cr = _creds[i];
+            final id = cr['id'] as int;
+            final isVisible = _visible.contains(id);
+            final pw = cr['password'] as String? ?? '';
+            return Card(margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  CircleAvatar(child: Icon(_iconFor(cr['media'] ?? ''), size: 20)),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${cr['media']}${cr['account_name'] != null ? " · ${cr['account_name']}" : ""}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    if (cr['username'] != null) Text(cr['username'], style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                  ])),
+                  PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') _addOrEdit(existing: cr); if (v == 'delete') _delete(id); }, itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red))),
+                  ]),
+                ]),
+                const SizedBox(height: 12),
+                if (cr['phone'] != null) _copyRow(Icons.phone, cr['phone'], 'Phone'),
+                if (cr['link'] != null) _copyRow(Icons.link, cr['link'], 'Link'),
+                if (pw.isNotEmpty) Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(children: [
+                    const Icon(Icons.lock, size: 18, color: Colors.grey),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(isVisible ? pw : '•' * pw.length, style: const TextStyle(fontFamily: 'monospace', fontSize: 14))),
+                    IconButton(icon: Icon(isVisible ? Icons.visibility_off : Icons.visibility, size: 18), onPressed: () => setState(() => isVisible ? _visible.remove(id) : _visible.add(id))),
+                    IconButton(icon: const Icon(Icons.copy, size: 18, color: Colors.blue), onPressed: () => _copy(pw, 'Password')),
                   ]),
                 ),
-              );
-            },
-          ),
+              ]),
+            ));
+          }),
       floatingActionButton: FloatingActionButton(heroTag: 'creds_fab', onPressed: () => _addOrEdit(), child: const Icon(Icons.add)),
     );
   }
 
   Widget _copyRow(IconData icon, String text, String label) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(children: [
-        Icon(icon, size: 18, color: Colors.grey),
-        const SizedBox(width: 8),
-        Expanded(child: Text(text, style: const TextStyle(fontSize: 14))),
-        IconButton(icon: const Icon(Icons.copy, size: 18, color: Colors.blue), onPressed: () => _copy(text, label)),
-      ]),
-    );
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [
+      Icon(icon, size: 18, color: Colors.grey), const SizedBox(width: 8),
+      Expanded(child: Text(text, style: const TextStyle(fontSize: 14))),
+      IconButton(icon: const Icon(Icons.copy, size: 18, color: Colors.blue), onPressed: () => _copy(text, label)),
+    ]));
   }
 }
 
@@ -151,38 +133,35 @@ class _EditCredSheetState extends State<EditCredSheet> {
   }
 
   @override Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(widget.existing == null ? 'Add Credential' : 'Edit Credential', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
-        const SizedBox(height: 16),
-        TextField(controller: _media, autofocus: widget.existing == null, decoration: const InputDecoration(labelText: 'Platform (e.g. Gmail, Instagram)', border: OutlineInputBorder())),
-        const SizedBox(height: 8),
-        TextField(controller: _account, decoration: const InputDecoration(labelText: 'Account Name (e.g. Personal, Work)', border: OutlineInputBorder())),
-        const SizedBox(height: 8),
-        TextField(controller: _username, decoration: const InputDecoration(labelText: 'Username / Email', border: OutlineInputBorder())),
-        const SizedBox(height: 8),
-        TextField(controller: _password, obscureText: !_showPw, decoration: InputDecoration(labelText: 'Password', border: const OutlineInputBorder(), suffixIcon: IconButton(icon: Icon(_showPw ? Icons.visibility_off : Icons.visibility), onPressed: () => setState(() => _showPw = !_showPw)))),
-        const SizedBox(height: 8),
-        TextField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number (optional)', border: OutlineInputBorder())),
-        const SizedBox(height: 8),
-        TextField(controller: _link, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Login URL (optional)', border: OutlineInputBorder())),
-        const SizedBox(height: 16),
-        FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)), onPressed: () async {
-          if (_media.text.trim().isEmpty) return;
-          final map = {
-            'media': _media.text.trim(), 'account_name': _account.text.trim().isEmpty ? null : _account.text.trim(),
-            'username': _username.text.trim().isEmpty ? null : _username.text.trim(),
-            'password': _password.text.trim().isEmpty ? null : _password.text.trim(),
-            'phone': _phone.text.trim().isEmpty ? null : _phone.text.trim(),
-            'link': _link.text.trim().isEmpty ? null : _link.text.trim(),
-            if (widget.existing == null) 'created_at': DateTime.now().toIso8601String(),
-          };
-          if (widget.existing == null) await DB.insertCred(map);
-          else await DB.updateCred(widget.existing!['id'], map);
-          if (mounted) Navigator.pop(context, true);
-        }, child: Text(widget.existing == null ? 'Save' : 'Update')),
-      ]),
-    );
+    return Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(widget.existing == null ? 'Add Credential' : 'Edit Credential', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+      const SizedBox(height: 16),
+      TextField(controller: _media, autofocus: widget.existing == null, decoration: const InputDecoration(labelText: 'Platform (e.g. Gmail, Instagram)', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      TextField(controller: _account, decoration: const InputDecoration(labelText: 'Account Name (e.g. Personal, Work)', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      TextField(controller: _username, decoration: const InputDecoration(labelText: 'Username / Email', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      TextField(controller: _password, obscureText: !_showPw, decoration: InputDecoration(labelText: 'Password', border: const OutlineInputBorder(), suffixIcon: IconButton(icon: Icon(_showPw ? Icons.visibility_off : Icons.visibility), onPressed: () => setState(() => _showPw = !_showPw)))),
+      const SizedBox(height: 8),
+      TextField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number (optional)', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      TextField(controller: _link, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Login URL (optional)', border: OutlineInputBorder())),
+      const SizedBox(height: 16),
+      FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)), onPressed: () async {
+        if (_media.text.trim().isEmpty) return;
+        final map = {
+          'media': _media.text.trim(), 'account_name': _account.text.trim().isEmpty ? null : _account.text.trim(),
+          'username': _username.text.trim().isEmpty ? null : _username.text.trim(),
+          'password': _password.text.trim().isEmpty ? null : _password.text.trim(),
+          'phone': _phone.text.trim().isEmpty ? null : _phone.text.trim(),
+          'link': _link.text.trim().isEmpty ? null : _link.text.trim(),
+          if (widget.existing == null) 'created_at': DateTime.now().toIso8601String(),
+        };
+        if (widget.existing == null) await DB.insertCred(map);
+        else await DB.updateCred(widget.existing!['id'], map);
+        if (mounted) Navigator.pop(context, true);
+      }, child: Text(widget.existing == null ? 'Save' : 'Update')),
+    ]));
   }
 }

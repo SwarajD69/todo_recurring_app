@@ -13,14 +13,11 @@ class UsageHelper {
   static Future<void> recordOpen() async {
     final sp = await SharedPreferences.getInstance();
     final today = _todayStr();
-    if (sp.getString(_keyFirst) == null) {
-      await sp.setString(_keyFirst, today);
-    }
+    if (sp.getString(_keyFirst) == null) await sp.setString(_keyFirst, today);
     final last = sp.getString(_keyLast);
     int streak = sp.getInt(_keyStreak) ?? 1;
-    if (last == null) {
-      streak = 1;
-    } else if (last != today) {
+    if (last == null) { streak = 1; }
+    else if (last != today) {
       final diff = DateTime.parse(today).difference(DateTime.parse(last)).inDays;
       streak = diff == 1 ? streak + 1 : 1;
     }
@@ -34,8 +31,7 @@ class UsageHelper {
     if (first == null) return 1;
     final f = DateTime.parse(first);
     final t = DateTime.now();
-    final diff = DateTime(t.year, t.month, t.day).difference(DateTime(f.year, f.month, f.day)).inDays;
-    return diff + 1;
+    return DateTime(t.year, t.month, t.day).difference(DateTime(f.year, f.month, f.day)).inDays + 1;
   }
 
   static Future<int> streak() async {

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../db.dart';
-import '../workout_helper.dart';
 
 class WorkoutPlanEditor extends StatefulWidget {
   const WorkoutPlanEditor({super.key});
@@ -23,24 +22,19 @@ class _WorkoutPlanEditorState extends State<WorkoutPlanEditor> {
   Future<void> _add(int dayIndex) async {
     final nameCtrl = TextEditingController();
     String type = 'weight';
-    
+
     final ok = await showDialog<bool>(context: context, builder: (_) => StatefulBuilder(
       builder: (context, setS) => AlertDialog(
         title: Text('Add to ${_days[dayIndex]}'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: nameCtrl, autofocus: true, decoration: const InputDecoration(hintText: 'e.g. Bench Press', border: OutlineInputBorder())),
           const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            value: type,
-            decoration: const InputDecoration(labelText: 'Unit / Type', border: OutlineInputBorder()),
-            items: const [
-              DropdownMenuItem(value: 'weight', child: Text('Weight & Reps')),
-              DropdownMenuItem(value: 'bodyweight', child: Text('Bodyweight (Reps)')),
-              DropdownMenuItem(value: 'time', child: Text('Time (Seconds)')),
-              DropdownMenuItem(value: 'cardio', child: Text('Cardio (Distance)')),
-            ],
-            onChanged: (v) => setS(() => type = v!),
-          ),
+          DropdownButtonFormField<String>(value: type, decoration: const InputDecoration(labelText: 'Unit / Type', border: OutlineInputBorder()), items: const [
+            DropdownMenuItem(value: 'weight', child: Text('Weight & Reps')),
+            DropdownMenuItem(value: 'bodyweight', child: Text('Bodyweight (Reps)')),
+            DropdownMenuItem(value: 'time', child: Text('Time (Seconds)')),
+            DropdownMenuItem(value: 'cardio', child: Text('Cardio (Distance)')),
+          ], onChanged: (v) => setS(() => type = v!)),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),

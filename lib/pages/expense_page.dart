@@ -22,7 +22,7 @@ class _ExpensePageState extends State<ExpensePage> {
   Map<String, double> _categoryTotals = {};
   Map<String, double> _budgets = {};
   bool _loading = true;
-  
+
   DateTime _selectedMonth = DateTime.now();
   double _totalIncome = 0;
   double _totalExpense = 0;
@@ -52,7 +52,7 @@ class _ExpensePageState extends State<ExpensePage> {
         filtered.add(t);
         grouped.putIfAbsent(t['date'], () => []).add(t);
         final amt = (t['amount'] as num).toDouble();
-        if (t['type'] == 'income') { inc += amt; } 
+        if (t['type'] == 'income') { inc += amt; }
         else { exp += amt; cats[t['category']] = (cats[t['category']] ?? 0) + amt; }
       }
     }
@@ -71,6 +71,7 @@ class _ExpensePageState extends State<ExpensePage> {
   }
 
   Future<void> _delete(int id) async { await DB.deleteTransaction(id); _load(); }
+
   Future<void> _openSheet({Map<String, dynamic>? existing}) async {
     final saved = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => AddTransactionSheet(existing: existing));
     if (saved == true) _load();
@@ -123,7 +124,6 @@ class _ExpensePageState extends State<ExpensePage> {
       body: _loading ? const Center(child: CircularProgressIndicator()) : ListView(
         padding: const EdgeInsets.only(bottom: 80),
         children: [
-          // Balance Card
           Padding(padding: const EdgeInsets.all(16), child: Container(
             padding: const EdgeInsets.all(20), decoration: BoxDecoration(gradient: LinearGradient(colors: [c.colorScheme.primary, c.colorScheme.secondary]), borderRadius: BorderRadius.circular(20)),
             child: Column(children: [
@@ -138,7 +138,6 @@ class _ExpensePageState extends State<ExpensePage> {
             ]),
           )),
 
-          // Budgets Section
           Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             const Text('Budgets', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             TextButton.icon(onPressed: _setBudget, icon: const Icon(Icons.add, size: 16), label: const Text('Set Budget')),
@@ -166,7 +165,6 @@ class _ExpensePageState extends State<ExpensePage> {
             }),
 
           const Divider(),
-          // Pie Chart (Rest remains the same)
           if (_categoryTotals.isNotEmpty) ...[
             SizedBox(height: 180, child: Row(children: [
               Expanded(flex: 2, child: PieChart(PieChartData(sectionsSpace: 2, centerSpaceRadius: 30, sections: _categoryTotals.entries.toList().asMap().entries.map((entry) => PieChartSectionData(color: _pieColors[entry.key % _pieColors.length], value: entry.value.value, title: '${(entry.value.value / _totalExpense * 100).toStringAsFixed(0)}%', radius: 45, titleStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white))).toList()))),
@@ -175,7 +173,6 @@ class _ExpensePageState extends State<ExpensePage> {
             const Divider(),
           ],
 
-          // Transactions
           if (_filteredTransactions.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No transactions.', style: TextStyle(color: Colors.grey))))
           else ..._groupedTransactions.entries.map((entry) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text(_formatDateHeader(entry.key), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey))),
@@ -205,7 +202,6 @@ class _ExpensePageState extends State<ExpensePage> {
   Widget _summaryCol(IconData icon, String title, double amount, Color color) => Column(children: [Row(children: [Icon(icon, color: color, size: 16), const SizedBox(width: 4), Text(title, style: const TextStyle(color: Colors.white70, fontSize: 12))]), Text('₹${amount.toStringAsFixed(0)}', style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.bold))]);
 }
 
-// (AddTransactionSheet remains the same as before)
 class AddTransactionSheet extends StatefulWidget {
   final Map<String, dynamic>? existing;
   const AddTransactionSheet({super.key, this.existing});

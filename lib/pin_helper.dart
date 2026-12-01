@@ -7,8 +7,7 @@ class PinHelper {
   static const _keyEnabled = 'pin_enabled';
   static const _salt = 'todo_app_salt_v1';
 
-  static String _hash(String pin) =>
-      sha256.convert(utf8.encode(pin + _salt)).toString();
+  static String _hash(String pin) => sha256.convert(utf8.encode(pin + _salt)).toString();
 
   static Future<bool> isEnabled() async {
     final sp = await SharedPreferences.getInstance();

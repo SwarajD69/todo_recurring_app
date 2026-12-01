@@ -63,12 +63,8 @@ class _SettingsPageState extends State<SettingsPage> {
       ));
       if (ok == true) {
         final valid = await PinHelper.verify(ctrl.text);
-        if (valid) {
-          await PinHelper.disable();
-          setState(() => _pinEnabled = false);
-        } else {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Wrong PIN')));
-        }
+        if (valid) { await PinHelper.disable(); setState(() => _pinEnabled = false); }
+        else if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Wrong PIN')));
       }
     }
   }
@@ -77,7 +73,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _busy = true);
     try {
       await BackupHelper.shareBackup();
-      await _load(); // Refresh the backup status card (turns green)
+      await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Backup ready — pick a destination')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Export failed: $e')));
@@ -98,10 +94,10 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final count = await BackupHelper.importFromFile();
       if (count > 0) {
-        await _load();
         widget.onRefreshAll?.call();
+        await _load();
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Imported successfully')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported $count records successfully')));
           Navigator.of(context).pop();
         }
       }
@@ -117,26 +113,13 @@ class _SettingsPageState extends State<SettingsPage> {
         Card(
           margin: const EdgeInsets.all(12),
           color: Theme.of(c).colorScheme.primaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              Column(children: [
-                Text('Day $_dayCount', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                const Text('using the app', style: TextStyle(fontSize: 11)),
-              ]),
-              Column(children: [
-                Text('🔥 $_streak', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                const Text('day streak', style: TextStyle(fontSize: 11)),
-              ]),
-            ]),
-          ),
+          child: Padding(padding: const EdgeInsets.all(16), child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+            Column(children: [Text('Day $_dayCount', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)), const Text('using the app', style: TextStyle(fontSize: 11))]),
+            Column(children: [Text('🔥 $_streak', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)), const Text('day streak', style: TextStyle(fontSize: 11))]),
+          ])),
         ),
         const Divider(),
-        
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Text('SECURITY', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
-        ),
+        const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text('SECURITY', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey))),
         SwitchListTile(
           secondary: Icon(_pinEnabled ? Icons.lock : Icons.lock_open),
           title: const Text('PIN Lock'),
@@ -145,59 +128,28 @@ class _SettingsPageState extends State<SettingsPage> {
           onChanged: _togglePin,
         ),
         const Divider(),
-        
-        ListTile(
-          leading: const Icon(Icons.upload_file),
-          title: const Text('Export All Data'),
-          subtitle: const Text('Share JSON backup via WhatsApp/Drive'),
-          onTap: _export,
-        ),
-        ListTile(
-          leading: const Icon(Icons.download),
-          title: const Text('Import from Backup'),
-          subtitle: const Text('Restore from a JSON backup file'),
-          onTap: _import,
-        ),
-        
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text('Backup includes: every table in the app — tasks, quotes, notes, mocks, math, exams, watchlist, credentials, expenses, budgets, habits, diary, skills, courses, workouts, and settings.', style: TextStyle(fontSize: 12, color: Colors.grey)),
-        ),
+        ListTile(leading: const Icon(Icons.upload_file), title: const Text('Export All Data'), subtitle: const Text('Share JSON backup via WhatsApp/Drive'), onTap: _export),
+        ListTile(leading: const Icon(Icons.download), title: const Text('Import from Backup'), subtitle: const Text('Restore from a JSON backup file'), onTap: _import),
+        const Padding(padding: EdgeInsets.all(16), child: Text('Backup includes: every table in the app — tasks, quotes, notes, mocks, math, exams, watchlist, credentials, expenses, budgets, habits, diary, skills, courses, workouts, and settings.', style: TextStyle(fontSize: 12, color: Colors.grey))),
         if (_lastBackupText.isNotEmpty)
           Card(
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             color: _backupDue ? Colors.red.withOpacity(0.1) : Colors.green.withOpacity(0.1),
             child: ListTile(
-              leading: Icon(_backupDue ? Icons.warning_amber : Icons.check_circle,
-                  color: _backupDue ? Colors.red : Colors.green),
-              title: Text(_backupDue ? 'Backup Overdue' : 'Backup Healthy',
-                  style: TextStyle(fontWeight: FontWeight.bold,
-                      color: _backupDue ? Colors.red : Colors.green)),
+              leading: Icon(_backupDue ? Icons.warning_amber : Icons.check_circle, color: _backupDue ? Colors.red : Colors.green),
+              title: Text(_backupDue ? 'Backup Overdue' : 'Backup Healthy', style: TextStyle(fontWeight: FontWeight.bold, color: _backupDue ? Colors.red : Colors.green)),
               subtitle: Text(_lastBackupText),
             ),
           ),
-        
         const Divider(),
-        
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Text('APP INFO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
-        ),
+        const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text('APP INFO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey))),
         ListTile(
           leading: const Icon(Icons.info_outline),
           title: const Text('Study Buddy'),
           subtitle: const Text('Version 3.0.0'),
-          trailing: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(color: Colors.blue.withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
-            child: const Text('Latest', style: TextStyle(color: Colors.blue, fontSize: 10, fontWeight: FontWeight.bold)),
-          ),
+          trailing: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.blue.withOpacity(0.2), borderRadius: BorderRadius.circular(8)), child: const Text('Latest', style: TextStyle(color: Colors.blue, fontSize: 10, fontWeight: FontWeight.bold))),
         ),
-        const ListTile(
-          leading: Icon(Icons.code),
-          title: Text('Made for Hunters'),
-          subtitle: Text('Level up your life, one day at a time.'),
-        ),
+        const ListTile(leading: Icon(Icons.code), title: Text('Made for Hunters'), subtitle: Text('Level up your life, one day at a time.')),
         const SizedBox(height: 32),
       ]),
     );

@@ -39,9 +39,7 @@ class _WatchPageState extends State<WatchPage> {
     final start = m['start_date'] as String?;
     final end = m['end_date'] as String?;
     if (start == null || start.isEmpty) return '';
-    if (end == null || end.isEmpty || start == end) {
-      return DateFormat('d MMM yyyy').format(DateTime.parse(start));
-    }
+    if (end == null || end.isEmpty || start == end) return DateFormat('d MMM yyyy').format(DateTime.parse(start));
     return '${DateFormat('d MMM').format(DateTime.parse(start))} – ${DateFormat('d MMM').format(DateTime.parse(end))}';
   }
 
@@ -72,32 +70,24 @@ class _WatchPageState extends State<WatchPage> {
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 8),
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: Icon(_ic(type), color: _col(status)),
-                      title: Text(m['title'], style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text([_lab(status), if (dateStr.isNotEmpty) dateStr].join(' · '), style: TextStyle(fontSize: 12, color: _col(status))),
-                          if (isSeries && totE != null) Text('E$curE / $totE', style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                        ],
-                      ),
-                      trailing: isSeries && status == 'watching' ? Row(mainAxisSize: MainAxisSize.min, children: [
-                        IconButton(icon: const Icon(Icons.remove_circle_outline, color: Colors.red), onPressed: () => _bump(m, -1)),
-                        Text('${curE + 1}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                        IconButton(icon: const Icon(Icons.add_circle, color: Colors.green), onPressed: () => _bump(m, 1)),
-                      ]) : const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EditWatchPage(item: m))).then((_) => _load()),
-                    ),
-                    if (isSeries && totE != null && status == 'watching')
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        child: LinearProgressIndicator(value: progress, minHeight: 4, borderRadius: BorderRadius.circular(2), backgroundColor: Colors.grey.withOpacity(0.2), valueColor: AlwaysStoppedAnimation(_col(status))),
-                      ),
-                  ],
-                ),
+                child: Column(children: [
+                  ListTile(
+                    leading: Icon(_ic(type), color: _col(status)),
+                    title: Text(m['title'], style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text([_lab(status), if (dateStr.isNotEmpty) dateStr].join(' · '), style: TextStyle(fontSize: 12, color: _col(status))),
+                      if (isSeries && totE != null) Text('E$curE / $totE', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                    ]),
+                    trailing: isSeries && status == 'watching' ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(icon: const Icon(Icons.remove_circle_outline, color: Colors.red), onPressed: () => _bump(m, -1)),
+                      Text('${curE + 1}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      IconButton(icon: const Icon(Icons.add_circle, color: Colors.green), onPressed: () => _bump(m, 1)),
+                    ]) : const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EditWatchPage(item: m))).then((_) => _load()),
+                  ),
+                  if (isSeries && totE != null && status == 'watching')
+                    Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: LinearProgressIndicator(value: progress, minHeight: 4, borderRadius: BorderRadius.circular(2), backgroundColor: Colors.grey.withOpacity(0.2), valueColor: AlwaysStoppedAnimation(_col(status)))),
+                ]),
               );
             })),
       ]),
@@ -146,28 +136,17 @@ class _EditWatchPageState extends State<EditWatchPage> {
           Expanded(child: TextField(controller: _episodes, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total Episodes', border: OutlineInputBorder()))),
         ]),
         const SizedBox(height: 16),
-        
-        // Date Pickers
         Row(children: [
-          Expanded(child: OutlinedButton.icon(
-            icon: const Icon(Icons.calendar_today, size: 16),
-            label: Text(_startDate == null ? 'Start Date' : DateFormat('d MMM yyyy').format(_startDate!)),
-            onPressed: () async {
-              final p = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
-              if (p != null) setState(() => _startDate = p);
-            },
-          )),
+          Expanded(child: OutlinedButton.icon(icon: const Icon(Icons.calendar_today, size: 16), label: Text(_startDate == null ? 'Start Date' : DateFormat('d MMM yyyy').format(_startDate!)), onPressed: () async {
+            final p = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
+            if (p != null) setState(() => _startDate = p);
+          })),
           const SizedBox(width: 8),
-          Expanded(child: OutlinedButton.icon(
-            icon: const Icon(Icons.event_available, size: 16),
-            label: Text(_endDate == null ? 'End Date' : DateFormat('d MMM yyyy').format(_endDate!)),
-            onPressed: () async {
-              final p = await showDatePicker(context: context, initialDate: _startDate ?? DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
-              if (p != null) setState(() => _endDate = p);
-            },
-          )),
+          Expanded(child: OutlinedButton.icon(icon: const Icon(Icons.event_available, size: 16), label: Text(_endDate == null ? 'End Date' : DateFormat('d MMM yyyy').format(_endDate!)), onPressed: () async {
+            final p = await showDatePicker(context: context, initialDate: _startDate ?? DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
+            if (p != null) setState(() => _endDate = p);
+          })),
         ]),
-        
         const SizedBox(height: 24),
         FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)), onPressed: () async {
           if (_title.text.trim().isEmpty) return;

@@ -51,66 +51,39 @@ class _CoursesPageState extends State<CoursesPage> {
             final total = (course['total_lessons'] as int?) ?? 0;
             final done = (course['completed_lessons'] as int?) ?? 0;
             final progress = total == 0 ? 0.0 : done / total;
-            
-            // Days Remaining logic
+
             String daysLeft = '';
             if (end != null && status != 'Completed') {
               final diff = DateTime.parse(end).difference(DateTime.now()).inDays;
               if (diff < 0) daysLeft = 'Overdue by ${diff.abs()} days';
               else if (diff == 0) daysLeft = 'Ends TODAY';
               else daysLeft = '$diff days left';
-            } else if (status == 'Completed') {
-              daysLeft = 'Finished';
-            }
+            } else if (status == 'Completed') daysLeft = 'Finished';
 
             return Card(
               margin: const EdgeInsets.only(bottom: 12),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EditCoursePage(course: course))).then((_) => _load()),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: Text(course['name'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18))),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(color: _statusColor(status).withOpacity(0.2), borderRadius: BorderRadius.circular(8)),
-                            child: Text(status, style: TextStyle(color: _statusColor(status), fontSize: 10, fontWeight: FontWeight.bold)),
-                          ),
-                          PopupMenuButton<String>(
-                            onSelected: (v) { if (v == 'delete') _delete(course['id']); },
-                            itemBuilder: (_) => [const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red)))],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      if (start != null || end != null)
-                        Text('${start ?? '?'}  →  ${end ?? '?'}', style: const TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.bold)),
-                      if (daysLeft.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(daysLeft, style: TextStyle(fontSize: 12, color: daysLeft.contains('Overdue') || daysLeft.contains('TODAY') ? Colors.red : Colors.orange, fontWeight: FontWeight.bold)),
-                        ),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('$done / $total lessons', style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                          Text('${(progress * 100).toStringAsFixed(0)}%', style: TextStyle(fontSize: 12, color: c.colorScheme.primary, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(value: progress, minHeight: 8, backgroundColor: Colors.grey.withOpacity(0.2), valueColor: AlwaysStoppedAnimation(c.colorScheme.primary)),
-                      ),
-                    ],
-                  ),
-                ),
+                child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text(course['name'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18))),
+                    Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: _statusColor(status).withOpacity(0.2), borderRadius: BorderRadius.circular(8)), child: Text(status, style: TextStyle(color: _statusColor(status), fontSize: 10, fontWeight: FontWeight.bold))),
+                    PopupMenuButton<String>(onSelected: (v) { if (v == 'delete') _delete(course['id']); }, itemBuilder: (_) => [const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: Colors.red)))]),
+                  ]),
+                  const SizedBox(height: 4),
+                  if (start != null || end != null)
+                    Text('${start ?? '?'}  →  ${end ?? '?'}', style: const TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.bold)),
+                  if (daysLeft.isNotEmpty)
+                    Padding(padding: const EdgeInsets.only(top: 4), child: Text(daysLeft, style: TextStyle(fontSize: 12, color: daysLeft.contains('Overdue') || daysLeft.contains('TODAY') ? Colors.red : Colors.orange, fontWeight: FontWeight.bold))),
+                  const SizedBox(height: 12),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Text('$done / $total lessons', style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                    Text('${(progress * 100).toStringAsFixed(0)}%', style: TextStyle(fontSize: 12, color: c.colorScheme.primary, fontWeight: FontWeight.bold)),
+                  ]),
+                  const SizedBox(height: 4),
+                  ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: progress, minHeight: 8, backgroundColor: Colors.grey.withOpacity(0.2), valueColor: AlwaysStoppedAnimation(c.colorScheme.primary))),
+                ])),
               ),
             );
           }),
@@ -149,23 +122,15 @@ class _EditCoursePageState extends State<EditCoursePage> {
         DropdownButtonFormField<String>(value: _status, decoration: const InputDecoration(labelText: 'Status', border: OutlineInputBorder()), items: ['Upcoming', 'In Progress', 'Completed', 'Dropped'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => setState(() => _status = v!)),
         const SizedBox(height: 12),
         Row(children: [
-          Expanded(child: OutlinedButton.icon(
-            icon: const Icon(Icons.calendar_today, size: 16),
-            label: Text(_startDate == null ? 'Start Date' : DateFormat('d MMM').format(_startDate!)),
-            onPressed: () async {
-              final p = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
-              if (p != null) setState(() => _startDate = p);
-            },
-          )),
+          Expanded(child: OutlinedButton.icon(icon: const Icon(Icons.calendar_today, size: 16), label: Text(_startDate == null ? 'Start Date' : DateFormat('d MMM').format(_startDate!)), onPressed: () async {
+            final p = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
+            if (p != null) setState(() => _startDate = p);
+          })),
           const SizedBox(width: 8),
-          Expanded(child: OutlinedButton.icon(
-            icon: const Icon(Icons.event_available, size: 16),
-            label: Text(_endDate == null ? 'End Date' : DateFormat('d MMM').format(_endDate!)),
-            onPressed: () async {
-              final p = await showDatePicker(context: context, initialDate: _startDate ?? DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
-              if (p != null) setState(() => _endDate = p);
-            },
-          )),
+          Expanded(child: OutlinedButton.icon(icon: const Icon(Icons.event_available, size: 16), label: Text(_endDate == null ? 'End Date' : DateFormat('d MMM').format(_endDate!)), onPressed: () async {
+            final p = await showDatePicker(context: context, initialDate: _startDate ?? DateTime.now(), firstDate: DateTime(2000), lastDate: DateTime(2100));
+            if (p != null) setState(() => _endDate = p);
+          })),
         ]),
         const SizedBox(height: 12),
         Row(children: [

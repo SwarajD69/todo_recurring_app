@@ -45,22 +45,22 @@ class _WorkoutPageState extends State<WorkoutPage> {
       _stats = await DB.getWorkoutStats();
       _streakInfo = await DB.getStreakInfo();
       _restDays = await DB.getRestDays();
-    } catch (e) { print('Workout load error: ' + e.toString()); }
+    } catch (e) { print('Workout load error: $e'); }
     if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _log(String name, String type) async {
     final lastLog = await DB.getLastLogForExercise(name);
     if (!mounted) return;
-    
+
     final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context, isScrollControlled: true, backgroundColor: sysBlue,
       builder: (_) => LogSheet(exercise: name, type: type, lastLog: lastLog),
     );
-    
+
     if (result != null) {
       final oldPR = await DB.getPersonalRecord(name, type);
-      
+
       double lastVal = 0;
       if (lastLog != null) {
         if (type == 'weight') lastVal = (lastLog['weight'] as num?)?.toDouble() ?? 0;
@@ -80,12 +80,12 @@ class _WorkoutPageState extends State<WorkoutPage> {
 
       int finalXp = baseXp;
       String xpText = '+$finalXp XP';
-      
+
       if (lastLog != null && newVal <= lastVal) {
         if (newVal == lastVal) { finalXp = (baseXp * 0.5).toInt(); xpText = 'Only +$finalXp XP (Same)'; }
         else { finalXp = (baseXp * 0.2).toInt(); xpText = 'Only +$finalXp XP (Lower)'; }
       } else if (lastLog != null && newVal > lastVal) {
-        finalXp = (baseXp * 1.5).toInt(); xpText = '🔥 BONUS! +$finalXp XP';
+        finalXp = (baseXp * 1.5).toInt(); xpText = 'BONUS! +$finalXp XP';
       }
 
       await DB.insertWorkoutLog(name, result['weight'], result['reps'], result['sets'], distance: result['distance'], duration: result['duration']);
@@ -125,7 +125,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
   void _showPRPopup(double oldP, double newP, String xpText) {
     showDialog(context: context, builder: (_) => AlertDialog(
       backgroundColor: sysBlue, shape: RoundedRectangleBorder(side: const BorderSide(color: Colors.amber, width: 2), borderRadius: BorderRadius.circular(12)),
-      title: const Text('🏆 NEW RECORD!', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+      title: const Text('NEW RECORD!', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
       content: Text('Old: $oldP\nNew: $newP\n\n$xpText', style: const TextStyle(color: sysText)),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('ACCEPT', style: TextStyle(color: sysCyan)))],
     ));
@@ -134,7 +134,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
   void _showWarningPopup(double lastV, double newV, String xpText) {
     showDialog(context: context, builder: (_) => AlertDialog(
       backgroundColor: sysBlue, shape: RoundedRectangleBorder(side: const BorderSide(color: Colors.red, width: 2), borderRadius: BorderRadius.circular(12)),
-      title: const Text('⚠️ SYSTEM WARNING', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+      title: const Text('SYSTEM WARNING', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
       content: Text('Lower or equal to last time.\nLast: $lastV\nToday: $newV\n\n$xpText', style: const TextStyle(color: sysText)),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('ACKNOWLEDGE', style: TextStyle(color: sysCyan)))],
     ));
@@ -143,7 +143,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
   void _showSkillUnlock(String name, String desc) {
     showDialog(context: context, builder: (_) => AlertDialog(
       backgroundColor: sysBlue, shape: RoundedRectangleBorder(side: const BorderSide(color: sysCyan, width: 2), borderRadius: BorderRadius.circular(12)),
-      title: const Text('🔓 SKILL UNLOCKED!', style: TextStyle(color: sysCyan, fontWeight: FontWeight.bold)),
+      title: const Text('SKILL UNLOCKED!', style: TextStyle(color: sysCyan, fontWeight: FontWeight.bold)),
       content: Text('You have built the foundation for:\n\n$name\n$desc', style: const TextStyle(color: sysText)),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('AWESOME', style: TextStyle(color: Colors.greenAccent)))],
     ));
@@ -151,7 +151,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
 
   @override Widget build(BuildContext context) {
     if (_loading) return const Scaffold(backgroundColor: sysBlue, body: Center(child: CircularProgressIndicator(color: sysCyan)));
-    
+
     final rank = _profile?['rank'] ?? 'E';
     final xp = _profile?['xp'] ?? 0;
     final streak = (_streakInfo['streak'] as int?) ?? 0;
@@ -168,106 +168,90 @@ class _WorkoutPageState extends State<WorkoutPage> {
           IconButton(icon: const Icon(Icons.calendar_month, color: sysCyan), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkoutHistoryPage()))),
         ],
       ),
-      body: Stack(
-        children: [
-          ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              // Hunter Status Card (CLICKABLE)
-              InkWell(
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HunterProfilePage())).then((_) => _load()),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(border: Border.all(color: sysCyan, width: 2), borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: sysCyan.withOpacity(0.2), blurRadius: 10)]),
-                  child: Column(children: [
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('HUNTER STATUS', style: TextStyle(color: sysText, fontSize: 10, letterSpacing: 2)),
-                        Text('$rank-RANK', style: const TextStyle(color: sysCyan, fontSize: 32, fontWeight: FontWeight.bold)),
-                      ]),
-                      const Icon(Icons.chevron_right, color: sysCyan),
-                    ]),
-                    const SizedBox(height: 12),
-                    LinearProgressIndicator(value: _getProgress(xp, rank), backgroundColor: sysCyan.withOpacity(0.2), valueColor: const AlwaysStoppedAnimation(sysCyan), minHeight: 8),
-                    const SizedBox(height: 4),
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                      Text('${_profile?['weight'] ?? 0}kg · ${_profile?['body_fat'] ?? 0}% BF', style: const TextStyle(color: sysText, fontSize: 12)),
-                      Text('$xp XP', style: const TextStyle(color: sysCyan, fontSize: 12)),
-                    ]),
+      body: Stack(children: [
+        ListView(padding: const EdgeInsets.all(16), children: [
+          InkWell(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HunterProfilePage())).then((_) => _load()),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(border: Border.all(color: sysCyan, width: 2), borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: sysCyan.withOpacity(0.2), blurRadius: 10)]),
+              child: Column(children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('HUNTER STATUS', style: TextStyle(color: sysText, fontSize: 10, letterSpacing: 2)),
+                    Text('$rank-RANK', style: const TextStyle(color: sysCyan, fontSize: 32, fontWeight: FontWeight.bold)),
                   ]),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Streak & Stats
-              Row(children: [
-                Expanded(child: _statCard('🔥 $streak Days', 'Streak', gap > 1 ? Colors.red : Colors.orange)),
-                const SizedBox(width: 8),
-                Expanded(child: _statCard('$_restDays Days', 'Rest Days', Colors.green)),
-              ]),
-              const SizedBox(height: 24),
-
-              // Daily Quests
-              const Text('DAILY QUESTS', style: TextStyle(color: sysText, fontWeight: FontWeight.bold, letterSpacing: 2, fontSize: 12)),
-              const SizedBox(height: 8),
-              
-              if (_todayPlan.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(24), decoration: BoxDecoration(color: sysCyan.withOpacity(0.05), borderRadius: BorderRadius.circular(12), border: Border.all(color: sysCyan.withOpacity(0.2))),
-                  child: const Center(child: Text('No quests assigned for today.', style: TextStyle(color: sysText))),
-                )
-              else
-                ..._todayPlan.map((p) {
-                  final name = (p['exercise'] as String?) ?? 'Unknown';
-                  final type = (p['type'] as String?) ?? 'weight';
-                  final logged = _todayLogs.where((l) => l['exercise'] == name).toList();
-                  final isDone = logged.isNotEmpty;
-                  
-                  String sub = 'Tap to enter dungeon';
-                  if (isDone) {
-                    final l = logged.first;
-                    if (type == 'weight') sub = '${l['sets']} sets × ${l['reps']} reps @ ${l['weight']}kg';
-                    else if (type == 'bodyweight') sub = '${l['sets']} sets × ${l['reps']} reps';
-                    else if (type == 'cardio') sub = '${l['distance']} km in ${l['duration']} mins';
-                  }
-
-                  return Card(
-                    color: isDone ? Colors.green.withOpacity(0.1) : sysCyan.withOpacity(0.05),
-                    shape: RoundedRectangleBorder(side: BorderSide(color: isDone ? Colors.green : sysCyan.withOpacity(0.3)), borderRadius: BorderRadius.circular(8)),
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      leading: Icon(isDone ? Icons.check_circle : Icons.play_circle_fill, color: isDone ? Colors.green : sysCyan),
-                      title: Text(name, style: TextStyle(color: isDone ? Colors.green : sysText, fontWeight: FontWeight.bold)),
-                      subtitle: Text(sub, style: TextStyle(color: isDone ? Colors.greenAccent : sysCyan.withOpacity(0.6), fontSize: 12)),
-                      onTap: isDone ? null : () => _log(name, type),
-                    ),
-                  );
-                }),
-            ],
-          ),
-          
-          if (_showRestTimer)
-            Positioned(
-              bottom: 20, left: 20, right: 20,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(30), border: Border.all(color: sysCyan, width: 2), boxShadow: [BoxShadow(color: sysCyan.withOpacity(0.5), blurRadius: 15)]),
-                child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  const Text('RESTING', style: TextStyle(color: sysText, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
-                  Text('$_restSeconds s', style: const TextStyle(color: sysCyan, fontSize: 24, fontWeight: FontWeight.bold)),
-                  IconButton(icon: const Icon(Icons.close, color: Colors.grey), onPressed: () => setState(() => _showRestTimer = false)),
+                  const Icon(Icons.chevron_right, color: sysCyan),
                 ]),
-              ),
+                const SizedBox(height: 12),
+                LinearProgressIndicator(value: _getProgress(xp, rank), backgroundColor: sysCyan.withOpacity(0.2), valueColor: const AlwaysStoppedAnimation(sysCyan), minHeight: 8),
+                const SizedBox(height: 4),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text('${_profile?['weight'] ?? 0}kg · ${_profile?['body_fat'] ?? 0}% BF', style: const TextStyle(color: sysText, fontSize: 12)),
+                  Text('$xp XP', style: const TextStyle(color: sysCyan, fontSize: 12)),
+                ]),
+              ]),
             ),
-        ],
-      ),
+          ),
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(child: _statCard('$streak Days', 'Streak', gap > 1 ? Colors.red : Colors.orange)),
+            const SizedBox(width: 8),
+            Expanded(child: _statCard('$_restDays Days', 'Rest Days', Colors.green)),
+          ]),
+          const SizedBox(height: 24),
+          const Text('DAILY QUESTS', style: TextStyle(color: sysText, fontWeight: FontWeight.bold, letterSpacing: 2, fontSize: 12)),
+          const SizedBox(height: 8),
+          if (_todayPlan.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(24), decoration: BoxDecoration(color: sysCyan.withOpacity(0.05), borderRadius: BorderRadius.circular(12), border: Border.all(color: sysCyan.withOpacity(0.2))),
+              child: const Center(child: Text('No quests assigned for today.', style: TextStyle(color: sysText))),
+            )
+          else
+            ..._todayPlan.map((p) {
+              final name = (p['exercise'] as String?) ?? 'Unknown';
+              final type = (p['type'] as String?) ?? 'weight';
+              final logged = _todayLogs.where((l) => l['exercise'] == name).toList();
+              final isDone = logged.isNotEmpty;
+
+              String sub = 'Tap to enter dungeon';
+              if (isDone) {
+                final l = logged.first;
+                if (type == 'weight') sub = '${l['sets']} sets × ${l['reps']} reps @ ${l['weight']}kg';
+                else if (type == 'bodyweight') sub = '${l['sets']} sets × ${l['reps']} reps';
+                else if (type == 'cardio') sub = '${l['distance']} km in ${l['duration']} mins';
+              }
+
+              return Card(
+                color: isDone ? Colors.green.withOpacity(0.1) : sysCyan.withOpacity(0.05),
+                shape: RoundedRectangleBorder(side: BorderSide(color: isDone ? Colors.green : sysCyan.withOpacity(0.3)), borderRadius: BorderRadius.circular(8)),
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: Icon(isDone ? Icons.check_circle : Icons.play_circle_fill, color: isDone ? Colors.green : sysCyan),
+                  title: Text(name, style: TextStyle(color: isDone ? Colors.green : sysText, fontWeight: FontWeight.bold)),
+                  subtitle: Text(sub, style: TextStyle(color: isDone ? Colors.greenAccent : sysCyan.withOpacity(0.6), fontSize: 12)),
+                  onTap: isDone ? null : () => _log(name, type),
+                ),
+              );
+            }),
+        ]),
+        if (_showRestTimer)
+          Positioned(bottom: 20, left: 20, right: 20, child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(30), border: Border.all(color: sysCyan, width: 2), boxShadow: [BoxShadow(color: sysCyan.withOpacity(0.5), blurRadius: 15)]),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              const Text('RESTING', style: TextStyle(color: sysText, fontWeight: FontWeight.bold, letterSpacing: 1.5)),
+              Text('$_restSeconds s', style: const TextStyle(color: sysCyan, fontSize: 24, fontWeight: FontWeight.bold)),
+              IconButton(icon: const Icon(Icons.close, color: Colors.grey), onPressed: () => setState(() => _showRestTimer = false)),
+            ]),
+          )),
+      ]),
     );
   }
 
   double _getProgress(int xp, String rank) {
-    int currentMin = 0;
-    int nextMax = 100000;
+    int currentMin = 0; int nextMax = 100000;
     if (rank == 'D') { currentMin = 100000; nextMax = 10000000; }
     else if (rank == 'C') { currentMin = 10000000; nextMax = 1000000000; }
     else if (rank == 'B') { currentMin = 1000000000; nextMax = 100000000000; }
@@ -315,7 +299,6 @@ class _LogSheetState extends State<LogSheet> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('CLEAR DUNGEON: ${widget.exercise.toUpperCase()}', style: const TextStyle(color: sysCyan, fontSize: 16, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
         const SizedBox(height: 24),
-        
         if (widget.type == 'weight')
           Row(children: [_in(_w, 'Weight'), const SizedBox(width: 8), _in(_r, 'Reps'), const SizedBox(width: 8), _in(_s, 'Sets')])
         else if (widget.type == 'bodyweight')
@@ -324,7 +307,6 @@ class _LogSheetState extends State<LogSheet> {
           _in(_t, 'Seconds')
         else if (widget.type == 'cardio')
           Row(children: [_in(_d, 'Distance (km)'), const SizedBox(width: 8), _in(_t, 'Mins')]),
-
         const SizedBox(height: 24),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: sysCyan, foregroundColor: sysBlue, minimumSize: const Size.fromHeight(50)),
@@ -336,8 +318,8 @@ class _LogSheetState extends State<LogSheet> {
               'distance': widget.type == 'cardio' ? double.tryParse(_d.text) : null,
               'duration': (widget.type == 'time' || widget.type == 'cardio') ? int.tryParse(_t.text) : null,
             });
-          }, 
-          child: const Text('SAVE LOG', style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.5))
+          },
+          child: const Text('SAVE LOG', style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.5)),
         ),
       ]),
     );
