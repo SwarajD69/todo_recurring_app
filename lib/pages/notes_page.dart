@@ -57,8 +57,9 @@ class _NotesPageState extends State<NotesPage> {
   }
 
   Future<void> _uploadFile() async {
-    final res = await FilePicker.pickFile();
-    if (res == null || res.path == null) return;
+    final result = await FilePicker.platform.pickFiles();
+    if (result == null || result.files.isEmpty || result.files.single.path == null) return;
+    final res = result.files.single;
     try {
       final appDir = await getApplicationDocumentsDirectory();
       final notesDir = Directory(p.join(appDir.path, 'notes'));

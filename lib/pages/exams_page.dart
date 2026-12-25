@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../db.dart';
+import '../models.dart';
 
 class ExamsPage extends StatefulWidget {
   const ExamsPage({super.key});

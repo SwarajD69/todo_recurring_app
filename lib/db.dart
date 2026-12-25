@@ -561,28 +561,86 @@ class DB {
       return {'totalSessions': (allTime.first['sessions'] as int?) ?? 0, 'totalVolume': ((allTime.first['volume'] as num?) ?? 0).toDouble(), 'monthSessions': (monthRes.first['sessions'] as int?) ?? 0};
     } catch (e) { return {'totalSessions': 0, 'totalVolume': 0.0, 'monthSessions': 0}; }
   }
+  
   static Future<Map<String, dynamic>> getStreakInfo() async {
     try {
       final logs = await getWorkoutLogs();
       final plans = await getAllPlans();
-      final planMap = <int, bool>{};
-      for (var p in plans) planMap[p['day_of_week'] as int] = true;
-      Set<String> dates = logs.map((l) => (l['date'] as String).substring(0, 10)).toSet();
-      DateTime today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
-      int streak = 0; int gapDays = -1; String? lastDateStr;
-      for (var i = 0; i < 365; i++) {
-        DateTime checkDay = today.subtract(Duration(days: i));
-        String checkStr = fmtDate(checkDay);
-        bool hasLog = dates.contains(checkStr);
-        bool isPlanned = planMap[checkDay.weekday] ?? false;
-        if (hasLog) { streak++; if (lastDateStr == null) { lastDateStr = checkStr; gapDays = i; } }
-        else if (!isPlanned) continue;
-        else { if (i == 0) continue; break; }
+
+      // Get scheduled workout weekdays.
+      final plannedDays = <int>{};
+
+      for (final plan in plans) {
+        plannedDays.add(plan['day_of_week'] as int);
       }
-      if (lastDateStr == null) return {'streak': 0, 'gapDays': -1, 'lastDate': null};
-      return {'streak': streak, 'gapDays': gapDays, 'lastDate': lastDateStr};
-    } catch (e) { return {'streak': 0, 'gapDays': -1, 'lastDate': null}; }
+
+      // Get unique workout dates.
+      final workoutDates = logs
+          .map((l) => (l['date'] as String).substring(0, 10))
+          .toSet();
+
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+
+      if (workoutDates.isEmpty) {
+        return {
+          'streak': 0,
+          'gapDays': -1,
+          'lastDate': null,
+        };
+      }
+
+      // Find the latest workout date.
+      final sortedDates = workoutDates.toList()..sort();
+      final lastDateStr = sortedDates.last;
+      final lastDate = DateTime.parse(lastDateStr);
+
+      int streak = 0;
+
+      // Determine where streak calculation starts.
+      DateTime checkDay = today;
+
+      if (!workoutDates.contains(fmtDate(today))) {
+        if (plannedDays.contains(today.weekday)) {
+          // Today's planned workout is not completed yet.
+          checkDay = today.subtract(const Duration(days: 1));
+        }
+      }
+
+      // Count workouts while skipping scheduled rest days.
+      for (int i = 0; i < 365; i++) {
+        if (checkDay.isBefore(lastDate)) break;
+
+        final dateStr = fmtDate(checkDay);
+
+        if (workoutDates.contains(dateStr)) {
+          streak++;
+        } else if (plannedDays.contains(checkDay.weekday)) {
+          // Missed scheduled workout day.
+          break;
+        }
+
+        checkDay = checkDay.subtract(const Duration(days: 1));
+      }
+
+      final gapDays = today.difference(lastDate).inDays;
+
+      return {
+        'streak': streak,
+        'gapDays': gapDays,
+        'lastDate': lastDateStr,
+      };
+    } catch (e) {
+      print('getStreakInfo error: $e');
+
+      return {
+        'streak': 0,
+        'gapDays': -1,
+        'lastDate': null,
+      };
+    }
   }
+
   static Future<int> getRestDays() async {
     try {
       final logs = await getWorkoutLogs();

@@ -171,7 +171,7 @@ class MathPage extends StatefulWidget {
 }
 
 class _MathPageState extends State<MathPage> {
-  Map<String, Map<String, dynamic>> _summary = {};
+  Map<String, dynamic> _summary = {};
   Set<String> _doneToday = {};
   bool _loading = true;
 

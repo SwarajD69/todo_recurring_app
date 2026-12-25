@@ -1,5 +1,6 @@
 import 'package:encrypt/encrypt.dart' as enc;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart';
 
 class EncryptionHelper {
   static const _storage = FlutterSecureStorage();
@@ -7,14 +8,27 @@ class EncryptionHelper {
   static enc.Encrypter? _encrypter;
 
   static Future<void> init() async {
-    var keyB64 = await _storage.read(key: _keyName);
-    if (keyB64 == null) {
-      final key = enc.Key.fromSecureRandom(32);
-      keyB64 = key.base64;
-      await _storage.write(key: _keyName, value: keyB64);
+    try {
+      var keyB64 = await _storage.read(key: _keyName);
+      if (keyB64 == null) {
+        final key = enc.Key.fromSecureRandom(32);
+        keyB64 = key.base64;
+        await _storage.write(key: _keyName, value: keyB64);
+      }
+      final key = enc.Key.fromBase64(keyB64);
+      _encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
+    } catch (e) {
+      // If the Keystore data is corrupted, wipe it and generate a new key
+      debugPrint('Encryption key corrupted ($e). Generating a new key.');
+      try {
+        await _storage.delete(key: _keyName);
+        final key = enc.Key.fromSecureRandom(32);
+        await _storage.write(key: _keyName, value: key.base64);
+        _encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
+      } catch (e2) {
+        debugPrint('Failed to recover encryption key: $e2');
+      }
     }
-    final key = enc.Key.fromBase64(keyB64);
-    _encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
   }
 
   static String encrypt(String plaintext) {

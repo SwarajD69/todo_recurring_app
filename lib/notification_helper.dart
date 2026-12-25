@@ -20,13 +20,16 @@ class NotificationHelper {
     if (_ready) return;
     tz.initializeTimeZones();
     try {
-      final name = await FlutterTimezone.getLocalTimezone();
-      tz.setLocalLocation(tz.getLocation(name.identifier));
-    } catch (_) {}
+      final dynamic tzInfo = await FlutterTimezone.getLocalTimezone();
+      final String tzName = tzInfo is String ? tzInfo : (tzInfo as dynamic).identifier;
+      tz.setLocalLocation(tz.getLocation(tzName));
+    } catch (e) {
+      debugPrint('Timezone error: $e');
+    }
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
     const ios = DarwinInitializationSettings();
     const settings = InitializationSettings(android: android, iOS: ios);
-    await _plugin.initialize(settings: settings);
+    await _plugin.initialize(settings);
     _ready = true;
   }
 
@@ -44,7 +47,12 @@ class NotificationHelper {
   static Future<void> _schedule({required int id, required String title, required String body, required tz.TZDateTime when, required NotificationDetails details, DateTimeComponents? repeat}) async {
     if (when.isBefore(tz.TZDateTime.now(tz.local))) return;
     try {
-      await _plugin.zonedSchedule(id: id, title: title, body: body, scheduledDate: when, notificationDetails: details, androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle, matchDateTimeComponents: repeat);
+      await _plugin.zonedSchedule(
+        id, title, body, when, details,
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        matchDateTimeComponents: repeat,
+        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+      );
     } catch (e) { debugPrint('Schedule $id failed: $e'); }
   }
 
@@ -52,14 +60,12 @@ class NotificationHelper {
     await init();
     if (!force && _lastSync != null && DateTime.now().difference(_lastSync!).inSeconds < 30) return;
     _lastSync = DateTime.now();
-    try {
-      await _syncTasks(); await _syncMath(); await _syncHabits(); await _syncWorkout(); await _syncExams();
-    } catch (e) { debugPrint('syncAll error: $e'); }
+    try { await _syncTasks(); await _syncMath(); await _syncHabits(); await _syncWorkout(); await _syncExams(); } catch (e) { debugPrint('syncAll error: $e'); }
   }
 
   static Future<void> _syncTasks() async {
     final todos = await DB.allTodosWithDueTime();
-    for (final t in todos) { for (var slot = 0; slot <= 7; slot++) { await _plugin.cancel(id: 100000 + t.id! * 10 + slot); } }
+    for (final t in todos) { for (var slot = 0; slot <= 7; slot++) { await _plugin.cancel(100000 + t.id! * 10 + slot); } }
     final now = tz.TZDateTime.now(tz.local);
     for (final t in todos) {
       if (t.dueTime == null || t.id == null) continue;
@@ -85,7 +91,7 @@ class NotificationHelper {
   }
 
   static Future<void> _syncMath() async {
-    await _plugin.cancel(id: 900001);
+    await _plugin.cancel(900001);
     final done = (await DB.todayCompletedTopics()).length;
     if (done >= 15) return;
     final now = tz.TZDateTime.now(tz.local);
@@ -95,7 +101,7 @@ class NotificationHelper {
   }
 
   static Future<void> _syncHabits() async {
-    await _plugin.cancel(id: 700001);
+    await _plugin.cancel(700001);
     final habits = await DB.getHabits();
     if (habits.isEmpty) return;
     final logs = await DB.getHabitLogs(DateFormat('yyyy-MM').format(DateTime.now()));
@@ -110,7 +116,7 @@ class NotificationHelper {
   }
 
   static Future<void> _syncWorkout() async {
-    await _plugin.cancel(id: 600001);
+    await _plugin.cancel(600001);
     final today = DateTime.now().weekday;
     final plans = await DB.getPlanForDay(today);
     if (plans.isEmpty) return;
@@ -122,7 +128,7 @@ class NotificationHelper {
 
   static Future<void> _syncExams() async {
     final exams = await DB.upcomingExams(60);
-    for (final e in exams) { for (var d = 0; d < 7; d++) { await _plugin.cancel(id: 800000 + (e['id'] as int) * 10 + d); } }
+    for (final e in exams) { for (var d = 0; d < 7; d++) { await _plugin.cancel(800000 + (e['id'] as int) * 10 + d); } }
     for (final e in exams) {
       final id = e['id'] as int; final name = e['name'] as String;
       final date = DateTime.parse(e['exam_date'] as String);
