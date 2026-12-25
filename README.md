@@ -72,15 +72,39 @@ Flutter SDK
 Dart SDK
 Android Studio or VS Code
 Installation
+
+1. Clone the repository
+
 bash
 git clone https://github.com/SwarajD69/todo_recurring_app.git
+
+
+2. Navigate to the project
+
+bash
 cd todo_recurring_app
+
+
+3. Install dependencies
+
+bash
 flutter pub get
+
+
+4. Run the application
+
+bash
 flutter run
 
-Build APK
+📦 Build APK
 bash
 flutter build apk --release
+
+
+Generated APK:
+
+text
+build/app/outputs/flutter-apk/app-release.apk
 
 🤝 Contributing
 
