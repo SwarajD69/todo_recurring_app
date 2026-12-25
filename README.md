@@ -1,167 +1,195 @@
-⚡ Todo Recurring App – Personal Productivity System
+⚡ Todo Recurring App
+Your Personal Productivity & Life Management System
 
-A feature-rich Flutter application designed to manage daily tasks, build consistent habits, track personal progress, and improve productivity.
+A powerful all-in-one Flutter application combining task management, workout tracking, habit building, study management, finance tracking, and gamification.
 
-More than just a todo app, this project combines task management, fitness tracking, learning management, and gamification into one personal productivity system.
+Build consistency. Track progress. Level up your life.
 
+<p align="center">
+<a href="https://github.com/SwarajD69/todo_recurring_app/releases/latest">
+<img src="https://img.shields.io/github/v/release/SwarajD69/todo_recurring_app?style=for-the-badge&color=00C853" alt="Latest Release">
+</a>
+<a href="https://github.com/SwarajD69/todo_recurring_app">
+<img src="https://img.shields.io/github/stars/SwarajD69/todo_recurring_app?style=for-the-badge" alt="GitHub Stars">
+</a>
+<img src="https://img.shields.io/badge/Flutter-Dart-blue?style=for-the-badge&logo=flutter" alt="Flutter">
+<img src="https://img.shields.io/badge/Platform-Android-green?style=for-the-badge&logo=android" alt="Android">
+</p>
+
+📥 Download Latest APK
+
+<p align="center">
+<a href="https://github.com/SwarajD69/todo_recurring_app/releases/latest">
+<img src="https://img.shields.io/badge/DOWNLOAD%20APK-v3.0.0-00C853?style=for-the-badge&logo=android&logoColor=white" alt="Download APK">
+</a>
+</p>
+
+Latest Version: v3.0.0
+
+APK File: app-release.apk
+
+SHA-256 Checksum:
+
+text
+7ccedff0aa944bf478589b5f5f259707f3ea2c32db4679040d6aade01e59ee7a
+
+
+To download:
+
+Open Latest GitHub Release.
+Find app-release.apk under Assets.
+Click the APK to download.
+Install it on your Android device.
 ✨ Features
 📋 Smart Todo Management
 Create, edit, and delete tasks.
 Daily, weekly, and one-time recurring tasks.
-Set task priorities and due times.
-Track task completion.
+Task priorities and due times.
+Task completion tracking.
 Skip tasks and manage schedule overrides.
-🏋️ Workout Tracking System
-Create personalized weekly workout plans.
-Track weight training, bodyweight exercises, and cardio.
-Record sets, reps, weight, distance, and duration.
-Maintain workout history.
-Track personal records (PR).
-Automatic workout statistics.
-⚔️ Solo Leveling Inspired Hunter System
-Hunter ranking system (E, D, C, B, A, S).
-Earn XP by completing workouts.
-Bonus XP for achieving personal records.
-Track workout streaks.
+⚔️ Solo Leveling Inspired Workout System
+Personalized weekly workout plans.
+Weight training, bodyweight, and cardio tracking.
+Sets, reps, weights, distance, and duration.
+Personal Records (PR) tracking.
+XP rewards and bonus XP.
+Hunter ranking system: E, D, C, B, A, S.
+Workout streak tracking.
 Scheduled rest-day support.
-Unlock skills through workout progression.
+Skill unlocking and progression.
 Hunter profile and rank journey.
-📊 Progress Tracking
-Workout statistics.
-Total workout volume.
-Monthly workout sessions.
-XP progression history.
-Personal fitness profile.
+90-second workout rest timer.
+📊 Fitness & Progress Analytics
+Total workout sessions.
+Workout volume tracking.
+Monthly workout statistics.
+XP journey and progression.
 Weight and body-fat tracking.
-💧 Water Tracking
-Track daily water intake.
-Monitor hydration progress.
-🎯 Habit Tracking
-Create personal habits.
+🎯 Habit Tracker
+Create custom habits.
 Daily habit check-ins.
-Track consistency.
-📚 Learning & Study Management
-Manage notes and files.
-Track courses and learning progress.
-Manage skills and lessons.
-Record mock test results.
-Track exam preparation.
+Monitor consistency.
+📚 Study & Learning Management
+Notes and file management.
+Course tracking.
+Skills and lesson management.
+Mock test tracking.
+Exam preparation management.
 ⏱️ Focus & Productivity
 Focus sessions.
 Pomodoro-style productivity tracking.
 Daily progress monitoring.
+💧 Water Tracker
+Daily water intake logging.
+Hydration monitoring.
 💰 Finance Management
-Track income and expenses.
-Organize transactions by category.
-Set monthly budgets.
+Income and expense tracking.
+Transaction categorization.
+Monthly budgets.
 📝 Additional Features
 Personal diary with mood tracking.
 Daily motivational quotes.
 Watchlist management.
-Secure credential storage.
+Encrypted credential storage.
 🛠️ Tech Stack
-Framework: Flutter
-Language: Dart
-Database: SQLite
-Database Package: sqflite
-Date Formatting: intl
-Local Storage: SQLite database
-📱 Screenshots
-
-Screenshots will be added here.
-
-<!-- Add screenshots using:
-![Workout Dashboard](screenshots/workout.png)
-![Todo Dashboard](screenshots/todo.png)
--->
-
-📥 Download APK
-
-Download the latest Android APK from the GitHub Releases section.
-
-👉 Download Latest Release
-
+Technology	Usage
+Flutter	Application framework
+Dart	Programming language
+SQLite	Local database
+sqflite	Database integration
+intl	Date formatting
+Material Design	User interface
 🚀 Getting Started
 Prerequisites
-
-Install the following:
-
 Flutter SDK
 Dart SDK
 Android Studio or VS Code
 Android SDK
-Clone Repository
+1. Clone the repository
 bash
-git clone https://github.com/YOUR_USERNAME/todo-recurring-app.git
+git clone https://github.com/SwarajD69/todo_recurring_app.git
 
-Navigate to Project
+2. Navigate to the project
 bash
-cd todo-recurring-app
+cd todo_recurring_app
 
-Install Dependencies
+3. Install dependencies
 bash
 flutter pub get
 
-Run Application
+4. Run the application
 bash
 flutter run
 
-Build Release APK
+5. Build release APK
 bash
 flutter build apk --release
 
 
-APK output:
+Generated APK:
 
 text
 build/app/outputs/flutter-apk/app-release.apk
 
 📂 Project Structure
 text
-todo-recurring-app/
-│
-├── lib/
-│   ├── pages/
-│   ├── models.dart
-│   ├── db.dart
-│   ├── workout_helper.dart
-│   └── main.dart
+todo_recurring_app/
 │
 ├── android/
 ├── ios/
+├── linux/
+├── macos/
+├── windows/
+├── web/
+│
 ├── assets/
+│
+├── lib/
+│   ├── pages/
+│   ├── db.dart
+│   ├── models.dart
+│   ├── workout_helper.dart
+│   └── main.dart
+│
+├── test/
 ├── pubspec.yaml
+├── pubspec.lock
 ├── analysis_options.yaml
 └── README.md
 
-
-Actual project structure may contain additional files and folders.
-
-🔐 Data & Privacy
+🔐 Privacy & Data Storage
 Application data is stored locally using SQLite.
-Credentials are encrypted using the application's encryption helper.
-Keep encryption keys and sensitive configuration files private.
-Back up important local data regularly.
+Credentials use the application's encryption helper.
+Sensitive configuration and encryption keys should never be committed to GitHub.
+Users should maintain backups of important local data.
 🗺️ Future Improvements
 Cloud backup and synchronization.
-More detailed workout analytics.
-Advanced habit statistics.
+Advanced workout analytics.
 Enhanced dashboard visualizations.
-Additional gamification features.
-Improved UI and customization.
+More gamification features.
+Additional habit tracking statistics.
+Improved customization.
 🤝 Contributing
 
-Suggestions, bug reports, and feature requests are welcome!
+Suggestions, bug reports, and feature requests are welcome.
 
-Feel free to fork this repository and submit a pull request.
+Feel free to explore the repository and contribute improvements.
 
 📄 License
 
-This project is currently not distributed under an open-source license.
+This project currently does not include an open-source license.
 
-All rights reserved unless otherwise stated.
+All rights reserved unless a license is added.
 
-Built with ❤️ using Flutter and Dart.
+👨‍💻 Developer
 
-Stay consistent. Complete your quests. Level up your life. ⚔️
+Swaraj
 
+GitHub: @SwarajD69
+Project: Todo Recurring App
+
+<p align="center">
+Made with ❤️ using Flutter & Dart
+<br><br>
+<b>Stay Consistent. Complete Your Quests. Level Up Your Life. ⚔️</b>
+</p>
